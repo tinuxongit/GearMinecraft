@@ -4,3 +4,5 @@
 /web/public/world.wasm
 /web/public/PixelifySans.ttf
 .wrangler/
+/web/local/
+__pycache__/

@@ -18,7 +18,10 @@ cd web && npx wrangler@4 deploy
 | `web/public/loader.js` | Shares the chunks among up to 8 workers, 4 on touch devices |
 | `web/public/world-worker.js`, `wasi.js` | Run the module off the main thread and split its output into chunks |
 | `web/public/astronaut.txt` | The 100M world, see [models.md](models.md) |
-| `web/public/renderer.js`, `shaders.js` | WebGL buffers and draws |
+| `web/public/renderer.js`, `shaders.js`, `program.js` | WebGL buffers and draws |
+| `web/public/shadows.js`, `lighting.js` | Sun shadows and light, see [looks.md](looks.md) |
+| `web/public/textures.js`, `textures.json`, `textures.png` | Block textures, see [looks.md](looks.md) |
+| `web/public/faces.js` | The six sides of a cube |
 | `web/public/camera.js` | Camera that fits the whole world at zoom 1 |
 | `web/public/pointer.js` | Dragging, pinching and the wheel |
 | `web/public/benchmark.js` | FPS without the limit of the screen |

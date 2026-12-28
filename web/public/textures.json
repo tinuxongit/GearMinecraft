@@ -1,0 +1,263 @@
+{
+    "image": "textures.png",
+    "credits": [
+        {
+            "text": "Textures adapted from Spectral by Fulmine",
+            "url": "https://modrinth.com/resourcepack/spectral"
+        },
+        {
+            "text": "CC BY-NC-SA 4.0",
+            "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+        }
+    ],
+    "blocks": [
+        {
+            "block": 1,
+            "tiles": [
+                25,
+                25,
+                25
+            ]
+        },
+        {
+            "block": 2,
+            "tiles": [
+                9,
+                9,
+                9
+            ]
+        },
+        {
+            "block": 3,
+            "tiles": [
+                11,
+                9,
+                10
+            ]
+        },
+        {
+            "block": 4,
+            "tiles": [
+                22,
+                22,
+                22
+            ]
+        },
+        {
+            "block": 5,
+            "tiles": [
+                23,
+                23,
+                23
+            ]
+        },
+        {
+            "block": 6,
+            "tiles": [
+                24,
+                24,
+                24
+            ]
+        },
+        {
+            "block": 7,
+            "tiles": [
+                16,
+                16,
+                15
+            ]
+        },
+        {
+            "block": 8,
+            "tiles": [
+                13,
+                13,
+                13
+            ]
+        },
+        {
+            "block": 9,
+            "tiles": [
+                6,
+                6,
+                6
+            ]
+        },
+        {
+            "block": 10,
+            "tiles": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "block": 11,
+            "tiles": [
+                5,
+                5,
+                5
+            ]
+        },
+        {
+            "block": 12,
+            "tiles": [
+                25,
+                25,
+                25
+            ]
+        },
+        {
+            "block": 13,
+            "tiles": [
+                1,
+                1,
+                1
+            ]
+        },
+        {
+            "block": 14,
+            "tiles": [
+                8,
+                8,
+                8
+            ]
+        },
+        {
+            "block": 21,
+            "tiles": [
+                12,
+                12,
+                12
+            ]
+        },
+        {
+            "block": 25,
+            "tiles": [
+                4,
+                4,
+                4
+            ]
+        },
+        {
+            "block": 16,
+            "tiles": [
+                5,
+                5,
+                5
+            ]
+        },
+        {
+            "block": 27,
+            "tiles": [
+                24,
+                24,
+                24
+            ]
+        },
+        {
+            "block": 26,
+            "tiles": [
+                2,
+                2,
+                2
+            ]
+        },
+        {
+            "block": 19,
+            "tiles": [
+                3,
+                3,
+                3
+            ]
+        },
+        {
+            "block": 15,
+            "tiles": [
+                20,
+                20,
+                20
+            ]
+        },
+        {
+            "block": 20,
+            "tiles": [
+                7,
+                7,
+                7
+            ]
+        },
+        {
+            "block": 23,
+            "tiles": [
+                26,
+                26,
+                26
+            ]
+        },
+        {
+            "block": 17,
+            "tiles": [
+                17,
+                17,
+                17
+            ]
+        },
+        {
+            "block": 24,
+            "tiles": [
+                27,
+                27,
+                27
+            ]
+        },
+        {
+            "block": 30,
+            "tiles": [
+                21,
+                21,
+                21
+            ]
+        },
+        {
+            "block": 22,
+            "tiles": [
+                29,
+                29,
+                29
+            ]
+        },
+        {
+            "block": 18,
+            "tiles": [
+                28,
+                28,
+                28
+            ]
+        },
+        {
+            "block": 31,
+            "tiles": [
+                18,
+                18,
+                18
+            ]
+        },
+        {
+            "block": 28,
+            "tiles": [
+                19,
+                19,
+                19
+            ]
+        },
+        {
+            "block": 29,
+            "tiles": [
+                14,
+                14,
+                14
+            ]
+        }
+    ]
+}

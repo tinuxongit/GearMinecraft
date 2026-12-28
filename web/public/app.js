@@ -3,6 +3,7 @@ import { placeCamera } from "./camera.js";
 import { loadWorld } from "./loader.js";
 import { listenToPointer } from "./pointer.js";
 import { createRenderer } from "./renderer.js";
+import { readTextures } from "./textures.js";
 import { readWorlds } from "./worlds.js";
 
 const TURN_PER_MS = 0.0002;
@@ -104,6 +105,15 @@ function addWorldButtons(worlds, choose) {
     }
 }
 
+function addCredits(credits) {
+    for (const { text, url } of credits) {
+        const link = document.createElement("a");
+        link.textContent = text;
+        link.href = url;
+        element("credits").append(link);
+    }
+}
+
 function runLoop(renderer) {
     let before = performance.now();
     let counted = before;
@@ -158,13 +168,21 @@ function runLoop(renderer) {
 }
 
 async function start() {
-    const worlds = await readWorlds();
-    const renderer = createRenderer(canvas);
+    const [worlds, textures] = await Promise.all([readWorlds(), readTextures()]);
+    const renderer = createRenderer(canvas, textures);
     listenToPointer(canvas, state);
     addWorldButtons(worlds, (world) => load(renderer, world, state.mode));
     for (const button of document.querySelectorAll("[data-mode]")) {
         button.addEventListener("click", () => load(renderer, state.world, button.dataset.mode));
     }
+    for (const button of document.querySelectorAll("[data-look]")) {
+        button.addEventListener("click", () => {
+            const shown = button.getAttribute("aria-pressed") !== "true";
+            button.setAttribute("aria-pressed", String(shown));
+            renderer.show(button.dataset.look, shown);
+        });
+    }
+    addCredits(textures.credits);
     load(renderer, worlds[0], state.mode);
     element("numbers").hidden = false;
     element("controls").hidden = false;

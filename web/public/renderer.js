@@ -1,54 +1,18 @@
-import { COLORS, CUBE_VERTEX, FRAGMENT, STAR_FRAGMENT, STAR_VERTEX, SURFACE_VERTEX } from "./shaders.js";
+import { FACES } from "./faces.js";
+import { faceLights } from "./lighting.js";
+import { buildProgram } from "./program.js";
+import { blockFragment, COLORS, CUBE_VERTEX, STAR_FRAGMENT, STAR_VERTEX, SURFACE_VERTEX } from "./shaders.js";
+import { createShadows } from "./shadows.js";
+import { uploadTextures } from "./textures.js";
 
 const FACE_BYTES = 8;
 const CUBE_BYTES = 4;
 const STARS = 900;
+const SHADOWS_UNIT = 1;
+const FINE = { shadows: 4096, edge: "wide" };
+const LIGHT = { shadows: 2048, edge: "narrow" };
 const DAY = [0.62, 0.72, 0.86];
 const SPACE = [0.055, 0.05, 0.13];
-
-const FACES = [
-    { across: [1, 0, 0], up: [0, 0, -1], origin: [0, 1, 1] },
-    { across: [1, 0, 0], up: [0, 0, 1], origin: [0, 0, 0] },
-    { across: [1, 0, 0], up: [0, 1, 0], origin: [0, 0, 1] },
-    { across: [-1, 0, 0], up: [0, 1, 0], origin: [1, 0, 0] },
-    { across: [0, 0, -1], up: [0, 1, 0], origin: [1, 0, 1] },
-    { across: [0, 0, 1], up: [0, 1, 0], origin: [0, 0, 0] },
-];
-
-function buildProgram(gl, vertex, fragment) {
-    const program = gl.createProgram();
-    for (const [type, source] of [
-        [gl.VERTEX_SHADER, vertex],
-        [gl.FRAGMENT_SHADER, fragment],
-    ]) {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        throw new Error(gl.getProgramInfoLog(program) || "shader failed");
-    }
-    const at = {};
-    for (const name of [
-        "camera",
-        "palette",
-        "origin",
-        "across",
-        "up",
-        "light",
-        "lights",
-        "shadow",
-        "place",
-        "eye",
-        "far",
-        "scale",
-    ]) {
-        at[name] = gl.getUniformLocation(program, name);
-    }
-    return { program, at };
-}
 
 function uploadCorners(gl) {
     const vertices = [];
@@ -95,45 +59,48 @@ function uploadStars(gl) {
     return vao;
 }
 
-function uploadGrain(gl) {
-    const size = 16;
-    const pixels = new Uint8Array(size * size);
-    let seed = 7;
-    for (let i = 0; i < pixels.length; i++) {
-        seed = (seed * 16807) % 2147483647;
-        const [x, y] = [i % size, Math.floor(i / size)];
-        const edge = x === 0 || y === 0 || x === size - 1 || y === size - 1;
-        pixels[i] = 226 + (seed % 30) - (edge ? 22 : 0);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, size, size, 0, gl.RED, gl.UNSIGNED_BYTE, pixels);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-}
-
 function faces(chunk, direction, [x, y, z], top) {
     return [y > 0, y < top, z > chunk.front, z < chunk.back, x > chunk.left, x < chunk.right][direction];
 }
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, textures) {
     const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
     if (!gl) {
         throw new Error("WebGL 2 is not available");
     }
-    const programs = {
-        surface: buildProgram(gl, SURFACE_VERTEX, FRAGMENT),
-        cubes: buildProgram(gl, CUBE_VERTEX, FRAGMENT),
-    };
+    const quality = matchMedia("(pointer: coarse)").matches ? LIGHT : FINE;
+    const buildPair = (edge) => ({
+        surface: buildProgram(gl, SURFACE_VERTEX, blockFragment(edge)),
+        cubes: buildProgram(gl, CUBE_VERTEX, blockFragment(edge)),
+    });
+    const shaded = buildPair(quality.edge);
+    const unshaded = buildPair("none");
+    const everyProgram = [shaded, unshaded].flatMap((pair) => Object.values(pair));
     const { corners, order } = uploadCorners(gl);
-    uploadGrain(gl);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
+    uploadTextures(gl, textures);
+    gl.activeTexture(gl.TEXTURE0 + SHADOWS_UNIT);
+    const shadows = createShadows(gl, quality.shadows);
+    for (const { program, at } of everyProgram) {
+        gl.useProgram(program);
+        gl.uniform1i(at.shadows ?? null, SHADOWS_UNIT);
+    }
+    for (const { program, at } of [shaded.cubes, unshaded.cubes]) {
+        gl.useProgram(program);
+        gl.uniform3fv(
+            at.normals ?? null,
+            FACES.flatMap(({ normal }) => normal),
+        );
+    }
     const pixel = new Uint8Array(4);
     const starProgram = buildProgram(gl, STAR_VERTEX, STAR_FRAGMENT);
     const stars = uploadStars(gl);
     let mode = "surface";
     let world = null;
+    let lights = [];
+    let colors = null;
+    const look = { shadows: true, textures: true };
     let chunks = [];
 
     const addSurface = (counts) => {
@@ -166,15 +133,16 @@ export function createRenderer(canvas) {
         return [{ vao, count }];
     };
 
-    const drawSurface = (eye) => {
-        const { at } = programs.surface;
-        gl.uniform1f(at.shadow, world.shading.shadow);
+    const drawSurface = (at, eye) => {
+        gl.uniform1f(at.corners, world.shading.corners);
         let triangles = 0;
         FACES.forEach((face, direction) => {
             gl.uniform3fv(at.origin, face.origin);
             gl.uniform3fv(at.across, face.across);
             gl.uniform3fv(at.up, face.up);
-            gl.uniform1f(at.light, world.shading.lights[direction]);
+            gl.uniform3fv(at.ambient, lights[direction].ambient);
+            gl.uniform3fv(at.sunlight, lights[direction].sunlight);
+            gl.uniform1i(at.part, face.part);
             for (const chunk of chunks) {
                 const part = chunk.parts[direction];
                 if (part.count > 0 && faces(chunk, direction, eye, world.top)) {
@@ -188,9 +156,15 @@ export function createRenderer(canvas) {
         return triangles;
     };
 
-    const drawCubes = () => {
-        const { at } = programs.cubes;
-        gl.uniform1fv(at.lights, world.shading.lights);
+    const drawCubes = (at) => {
+        gl.uniform3fv(
+            at.ambients,
+            lights.flatMap(({ ambient }) => ambient),
+        );
+        gl.uniform3fv(
+            at.sunlights,
+            lights.flatMap(({ sunlight }) => sunlight),
+        );
         let triangles = 0;
         for (const { parts, left, front } of chunks) {
             gl.uniform2ui(at.place, left, front);
@@ -214,6 +188,20 @@ export function createRenderer(canvas) {
         gl.depthMask(true);
     };
 
+    const paint = () => {
+        const palette = new Float32Array(COLORS * 4);
+        for (let block = 0; block < COLORS; block++) {
+            const plain = [...colors.slice(block * 4, block * 4 + 3), 1];
+            palette.set(look.textures && textures.isTextured(block) ? [1, 1, 1, 0] : plain, block * 4);
+        }
+        const layers = look.textures ? textures.layers : new Uint32Array(textures.layers.length);
+        for (const { program, at } of everyProgram) {
+            gl.useProgram(program);
+            gl.uniform4fv(at.palette, palette);
+            gl.uniform3uiv(at.layers, layers);
+        }
+    };
+
     const distanceTo = (chunk, eye) =>
         Math.hypot((chunk.left + chunk.right) / 2 - eye[0], (chunk.front + chunk.back) / 2 - eye[2]);
 
@@ -228,19 +216,21 @@ export function createRenderer(canvas) {
             chunks = [];
             mode = nextMode;
             world = nextWorld;
+            lights = faceLights(world.shading);
+            shadows.begin(world);
             gl.clearColor(...(world.space ? SPACE : DAY), 1);
         },
         setPalette(bytes) {
             if (bytes.length !== COLORS * 4) {
                 throw new Error("the palette has the wrong size");
             }
-            const colors = new Float32Array(COLORS * 3);
-            for (let i = 0; i < colors.length; i++) {
-                colors[i] = bytes[Math.floor(i / 3) * 4 + (i % 3)] / 255;
-            }
-            for (const { program, at } of Object.values(programs)) {
-                gl.useProgram(program);
-                gl.uniform3fv(at.palette, colors);
+            colors = Array.from(bytes, (part) => part / 255);
+            paint();
+        },
+        show(part, shown) {
+            look[part] = shown;
+            if (colors) {
+                paint();
             }
         },
         addChunk({ data, counts, ...bounds }) {
@@ -248,16 +238,21 @@ export function createRenderer(canvas) {
             gl.bindVertexArray(null);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-            chunks.push({
+            const chunk = {
                 ...bounds,
                 buffer,
                 parts: mode === "surface" ? addSurface(counts) : addCubes(counts[0], buffer),
-            });
+            };
+            chunks.push(chunk);
+            shadows.add(chunk);
         },
         ranOutOfMemory: () => gl.getError() === gl.OUT_OF_MEMORY,
         draw(camera) {
             const { matrix, eye } = camera;
-            const { program, at } = programs[mode];
+            const { program, at } = (look.shadows ? shaded : unshaded)[mode];
+            if (look.shadows) {
+                shadows.update(mode);
+            }
             gl.viewport(0, 0, canvas.width, canvas.height);
             gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
             if (world.space) {
@@ -265,8 +260,11 @@ export function createRenderer(canvas) {
             }
             gl.useProgram(program);
             gl.uniformMatrix4fv(at.camera, false, matrix);
+            if (look.shadows) {
+                shadows.apply(at);
+            }
             chunks.sort((a, b) => distanceTo(a, eye) - distanceTo(b, eye));
-            return mode === "surface" ? drawSurface(eye) : drawCubes();
+            return mode === "surface" ? drawSurface(at, eye) : drawCubes(at);
         },
         waitForGpu() {
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

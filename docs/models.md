@@ -27,4 +27,5 @@ The first lines of `web/public/astronaut.txt` list the arguments of each command
 - Shapes are `ball`, `box`, `tube`, `pole`, `ring`, `cloth` and `glyph`.
 - Later lines win over earlier ones.
 - A `glyph` has at most 60 cells and rows of equal width.
+- A color is shown as a real block when textures are on. A new color in `palette.gear` gets one after running `block_textures.py`, see [looks.md](looks.md).
 - After adding something wide, add a ring to `outline` in `worlds.json`, or phones cut it off.

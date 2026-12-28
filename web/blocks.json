@@ -1,0 +1,55 @@
+{
+    "tints": { "grass": "grass", "foliage": "foliage", "water": [63, 118, 228] },
+    "tiles": {
+        "grass_top": { "texture": "grass_block_top", "tint": "grass" },
+        "grass_side": { "texture": "grass_block_side", "overlay": "grass_block_side_overlay", "tint": "grass" },
+        "leaves": { "texture": "oak_leaves", "tint": "foliage" },
+        "sea": { "texture": "water_still", "tint": "water" }
+    },
+    "blocks": {
+        "rock": ["stone"],
+        "loam": ["dirt"],
+        "turf": ["grass_top", "dirt", "grass_side"],
+        "shore": ["sand"],
+        "water": ["sea"],
+        "rime": ["snow"],
+        "bark": ["oak_log_top", "oak_log_top", "oak_log"],
+        "amber_leaf": ["leaves"],
+        "rose_leaf": ["cherry_leaves"],
+        "crystal": ["amethyst_block"],
+        "moon_light": ["calcite"],
+        "moon": ["stone"],
+        "moon_dark": ["andesite"],
+        "moon_deep": ["deepslate"]
+    },
+    "materials": [
+        "*_wool",
+        "*_terracotta",
+        "*_concrete",
+        "*_concrete_powder",
+        "*_planks",
+        "stripped_*_log",
+        "calcite",
+        "clay",
+        "snow",
+        "smooth_stone",
+        "smooth_basalt",
+        "polished_diorite",
+        "polished_andesite",
+        "purpur_block",
+        "quartz_block_top",
+        "gold_block",
+        "iron_block",
+        "coal_block",
+        "packed_ice",
+        "moss_block",
+        "netherite_block",
+        "end_stone"
+    ],
+    "credits": {
+        "Spectral": [
+            { "text": "Textures adapted from Spectral by Fulmine", "url": "https://modrinth.com/resourcepack/spectral" },
+            { "text": "CC BY-NC-SA 4.0", "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/" }
+        ]
+    }
+}

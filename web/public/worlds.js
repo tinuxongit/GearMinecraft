@@ -2,8 +2,20 @@ const CHUNK = 64;
 const SPARE_HEIGHT = 16;
 const SIZE_LIMITS = { side: [64, 4096], height: [32, 1023] };
 
-const SUN = { lights: [0.94, 0.5, 0.61, 0.5, 0.72, 0.5], shadow: 1 };
-const CARTOON = { lights: [1, 0.66, 0.95, 0.74, 0.86, 0.8], shadow: 0.4 };
+const SUN = {
+    sun: [0.55, 0.75, 0.367],
+    sunlight: [0.7, 0.62, 0.46],
+    sky: [0.5, 0.56, 0.7],
+    ground: [0.34, 0.32, 0.36],
+    corners: 1,
+};
+const CARTOON = {
+    sun: [0.447, 0.496, 0.744],
+    sunlight: [0.62, 0.58, 0.48],
+    sky: [0.62, 0.62, 0.74],
+    ground: [0.5, 0.48, 0.6],
+    corners: 0.4,
+};
 
 const KINDS = {
     island: {
