@@ -17,6 +17,20 @@ const CARTOON = {
     corners: 0.4,
 };
 
+const DUSK = {
+    sun: [0.53, 0.45, 0.719],
+    sunlight: [0.74, 0.58, 0.42],
+    sky: [0.6, 0.67, 0.84],
+    ground: [0.42, 0.45, 0.62],
+    corners: 0.75,
+};
+
+const SKIES = {
+    day: { color: [0.62, 0.72, 0.86], stars: false, flakes: false, shading: SUN },
+    space: { color: [0.055, 0.05, 0.13], stars: true, flakes: false, shading: CARTOON },
+    snow: { color: [0.27, 0.32, 0.52], stars: false, flakes: true, shading: DUSK },
+};
+
 const KINDS = {
     island: {
         limits: { ...SIZE_LIMITS, depth: [0, 999], relief: [50, 400] },
@@ -25,26 +39,26 @@ const KINDS = {
             middle: (world.height - SPARE_HEIGHT) / 4,
             focus: (world.height - SPARE_HEIGHT) / 4,
             outline: [0, world.height - SPARE_HEIGHT].map((height) => [height, world.side / Math.SQRT2]),
-            shading: SUN,
+            sky: SKIES.day,
+            shading: SKIES.day.shading,
             raise: 0.2,
             angle: 0.6,
             tilt: -0.66,
             tilts: [-1.35, -0.3],
-            space: false,
         }),
     },
     model: {
-        limits: { ...SIZE_LIMITS, focus: [0, 1023] },
+        limits: { ...SIZE_LIMITS, focus: [0, 1023], angle: [-180, 180], tilt: [-77, 51] },
         view: (world) => ({
             top: world.height,
             middle: world.height / 2,
             focus: world.focus,
-            shading: CARTOON,
+            sky: SKIES[world.sky],
+            shading: SKIES[world.sky].shading,
             raise: 0,
-            angle: -0.35,
-            tilt: -0.1,
+            angle: (world.angle * Math.PI) / 180,
+            tilt: (world.tilt * Math.PI) / 180,
             tilts: [-1.35, 0.9],
-            space: true,
         }),
     },
 };
@@ -68,8 +82,8 @@ function validate(world) {
             throw new Error(`worlds.json: ${world.name} needs ${field} from ${low} to ${high}`);
         }
     }
-    if (world.kind === "model" && (typeof world.file !== "string" || !isOutline(world.outline))) {
-        throw new Error(`worlds.json: ${world.name} needs a file and an outline`);
+    if (world.kind === "model" && (typeof world.file !== "string" || !SKIES[world.sky] || !isOutline(world.outline))) {
+        throw new Error(`worlds.json: ${world.name} needs a file, a known sky and an outline`);
     }
     return { ...world, ...kind.view(world), chunks: Math.ceil(world.side / CHUNK) ** 2 };
 }

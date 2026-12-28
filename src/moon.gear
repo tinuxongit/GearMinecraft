@@ -259,21 +259,12 @@ public function generate(edit land: volume.Volume, moon: Moon) {
     }
 }
 
-function is_open(land: volume.Volume, at: Int) returns Bool {
-    for step in [1, land.stride, land.row] {
-        if land.cells[at - step] == palette.air or land.cells[at + step] == palette.air {
-            return true
-        }
-    }
-    return false
-}
-
 function paint_cells(edit land: volume.Volume, moon: Moon, x: Int, z: Int, from: Int, to: Int) {
     let base = volume.floor_of(land, volume.column_at(land, x, z))
     for y in from..to {
         if land.cells[base + y] == unpainted {
             var block = palette.moon
-            if is_open(land, base + y) {
+            if volume.is_open(land, base + y) {
                 block = patch(moon, shape.Vec { x: to_float(x) + 0.5 - moon.center.x, y: to_float(y) + 0.5 - moon.center.y, z: to_float(z) + 0.5 - moon.center.z })
             }
             land.cells[base + y] = block

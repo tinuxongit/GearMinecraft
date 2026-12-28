@@ -13,7 +13,6 @@ const element = (id) => document.getElementById(id);
 const format = (value) => value.toLocaleString("en");
 const canvas = element("view");
 const state = {
-    mode: "surface",
     world: null,
     angle: 0,
     tilt: 0,
@@ -54,28 +53,24 @@ function updateButtons() {
     for (const button of document.querySelectorAll("[data-world]")) {
         button.setAttribute("aria-pressed", String(button.dataset.world === state.world.name));
     }
-    for (const button of document.querySelectorAll("[data-mode]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.mode === state.mode));
-    }
     for (const button of document.querySelectorAll("button")) {
         button.disabled = state.benchmark !== null;
     }
     element("benchmark").disabled = state.benchmark !== null || state.loader !== null;
 }
 
-function load(renderer, world, mode) {
+function load(renderer, world) {
     state.loader?.stop();
     if (world !== state.world) {
         Object.assign(state, { world, angle: world.angle, tilt: world.tilt, zoom: 1 });
     }
-    state.mode = mode;
-    renderer.reset(world, mode);
+    renderer.reset(world);
     let chunks = 0;
     let blocks = 0;
     element("blocks").textContent = "0";
     element("result").textContent = "Not run";
     showStatus("Loading 0%");
-    state.loader = loadWorld(world, mode, {
+    state.loader = loadWorld(world, {
         onPalette: renderer.setPalette,
         onChunk(chunk) {
             renderer.addChunk(chunk);
@@ -171,10 +166,7 @@ async function start() {
     const [worlds, textures] = await Promise.all([readWorlds(), readTextures()]);
     const renderer = createRenderer(canvas, textures);
     listenToPointer(canvas, state);
-    addWorldButtons(worlds, (world) => load(renderer, world, state.mode));
-    for (const button of document.querySelectorAll("[data-mode]")) {
-        button.addEventListener("click", () => load(renderer, state.world, button.dataset.mode));
-    }
+    addWorldButtons(worlds, (world) => load(renderer, world));
     for (const button of document.querySelectorAll("[data-look]")) {
         button.addEventListener("click", () => {
             const shown = button.getAttribute("aria-pressed") !== "true";
@@ -183,7 +175,7 @@ async function start() {
         });
     }
     addCredits(textures.credits);
-    load(renderer, worlds[0], state.mode);
+    load(renderer, worlds[0]);
     element("numbers").hidden = false;
     element("controls").hidden = false;
     addEventListener("resize", resize);

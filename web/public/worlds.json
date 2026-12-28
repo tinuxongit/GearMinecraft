@@ -2,8 +2,8 @@
     { "name": "1M", "kind": "island", "side": 256, "height": 64, "depth": 0, "relief": 100 },
     { "name": "2M", "kind": "island", "side": 364, "height": 64, "depth": 0, "relief": 100 },
     { "name": "5M", "kind": "island", "side": 506, "height": 80, "depth": 2, "relief": 115 },
-    { "name": "10M", "kind": "island", "side": 616, "height": 88, "depth": 6, "relief": 130 },
+    { "name": "10M", "kind": "model", "side": 400, "height": 530, "file": "castle.txt", "sky": "snow", "angle": -35, "tilt": -20, "focus": 420, "outline": [[10, 40], [70, 140], [142, 186], [250, 130], [440, 170], [520, 90]] },
     { "name": "20M", "kind": "island", "side": 772, "height": 100, "depth": 10, "relief": 150 },
     { "name": "50M", "kind": "island", "side": 1004, "height": 128, "depth": 20, "relief": 190 },
-    { "name": "100M", "kind": "model", "side": 600, "height": 976, "file": "astronaut.txt", "focus": 770, "outline": [[8, 60], [90, 205], [190, 268], [292, 292], [394, 268], [494, 205], [556, 335], [900, 272], [966, 90]] }
+    { "name": "100M", "kind": "model", "side": 600, "height": 976, "file": "astronaut.txt", "sky": "space", "angle": -20, "tilt": -6, "focus": 770, "outline": [[8, 60], [90, 205], [190, 268], [292, 292], [394, 268], [494, 205], [556, 335], [900, 272], [966, 90]] }
 ]

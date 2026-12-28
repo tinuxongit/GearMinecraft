@@ -1,3 +1,5 @@
+import "finish.gear" as finish
+import "hill.gear" as hill
 import "moon.gear" as moon
 import "palette.gear" as palette
 import "sculpt.gear" as sculpt
@@ -9,19 +11,24 @@ let degree = 0.017453292
 public struct Model {
     side: Int = 0
     height: Int = 0
+    origin: shape.Vec
     moon: moon.Moon
+    hill: hill.Hill
     shapes: List[shape.Shape]
+    cover: Int = 0
+    cover_from: Int = 0
+    mottles: List[finish.Mottle]
 }
 
 public function empty() returns Model {
-    return Model { moon: moon.Moon { center: shape.Vec {} } }
+    return Model { origin: shape.Vec {}, moon: moon.Moon { center: shape.Vec {} }, hill: hill.Hill { top: shape.Vec {} } }
 }
 
 struct Reader {
     words: List[Text]
     at: Int = 0
     failed: Bool = false
-    frame: shape.Frame
+    frames: List[shape.Frame]
     mirrored: Bool = false
 }
 
@@ -188,6 +195,10 @@ function read_shape(edit reader: Reader, kind: shape.Kind, mode: shape.Mode) ret
             if kind == shape.Kind.Box or kind == shape.Kind.Tube {
                 size[3] = read_number(edit reader)
             }
+            if kind == shape.Kind.Cone {
+                let wide = max(size[0], size[2])
+                reach = shape.Vec { x: wide, y: size[1], z: wide }
+            }
             if kind == shape.Kind.Ring {
                 reach = shape.Vec { x: size[0] + size[2] * 2.0, y: size[1] + size[2] * 2.0, z: size[2] }
             }
@@ -198,7 +209,7 @@ function read_shape(edit reader: Reader, kind: shape.Kind, mode: shape.Mode) ret
             }
         }
     }
-    return shape.Shape { kind: kind, mode: mode, block: block, mirrored: false, frame: reader.frame, middle: middle, reach: reach, size: size }
+    return shape.Shape { kind: kind, mode: mode, block: block, mirrored: false, frame: reader.frames[0], middle: middle, reach: reach, size: size }
 }
 
 function read_kind(word: Text) returns Option[shape.Kind] {
@@ -211,6 +222,9 @@ function read_kind(word: Text) returns Option[shape.Kind] {
         }
         case "tube" {
             return Option.Some(shape.Kind.Tube)
+        }
+        case "cone" {
+            return Option.Some(shape.Kind.Cone)
         }
         case "pole" {
             return Option.Some(shape.Kind.Pole)
@@ -258,10 +272,14 @@ function add_shape(edit reader: Reader, edit model: Model) {
                 case Option.Some(kind) {
                     reader.at = 2
                     var form = read_shape(edit reader, kind, mode)
-                    push(edit model.shapes, form)
-                    if reader.mirrored {
-                        form.mirrored = true
+                    for frame in reader.frames {
+                        form.frame = frame
+                        form.mirrored = false
                         push(edit model.shapes, form)
+                        if reader.mirrored {
+                            form.mirrored = true
+                            push(edit model.shapes, form)
+                        }
                     }
                 }
                 case Option.None {
@@ -286,6 +304,91 @@ function read_moon(edit reader: Reader, edit model: Model) {
     }
     moon.scatter_craters(edit model.moon, count, clear_top)
     moon.prepare_tones(edit model.moon)
+    let middle = model.moon.center
+    model.origin = shape.Vec { x: middle.x, y: middle.y + model.moon.radius, z: middle.z }
+}
+
+function read_hill(edit reader: Reader, edit model: Model) {
+    model.hill.top = read_vec(edit reader)
+    model.hill.radius = read_size(edit reader)
+    model.hill.depth = read_size(edit reader)
+    model.hill.flat = read_size(edit reader)
+    model.origin = model.hill.top
+    if model.side < 64 or model.side > 4096 {
+        reader.failed = true
+        return
+    }
+    hill.prepare(edit model.hill, model.side)
+}
+
+function read_block(edit reader: Reader) returns Int {
+    if reader.at < reader.words.length {
+        let at = reader.at
+        reader.at += 1
+        match palette.find(reader.words[at]) {
+            case Option.Some(block) {
+                return block
+            }
+            case Option.None {}
+        }
+    }
+    reader.failed = true
+    return palette.air
+}
+
+function read_count(edit reader: Reader, high: Int) returns Int {
+    let count = to_int(read_number(edit reader))
+    if count < 1 or count > high {
+        reader.failed = true
+        return 1
+    }
+    return count
+}
+
+function place_frame(edit reader: Reader, frame: shape.Frame) {
+    clear(edit reader.frames)
+    push(edit reader.frames, frame)
+    reader.mirrored = false
+}
+
+function moved(frame: shape.Frame, step: shape.Vec) returns shape.Frame {
+    return shape.Frame { at: shape.to_world(frame, step), right: frame.right, up: frame.up, ahead: frame.ahead }
+}
+
+function turned(frame: shape.Frame, angle: Float) returns shape.Frame {
+    let c = cos(angle)
+    let s = sin(angle)
+    let r = frame.right
+    let a = frame.ahead
+    return shape.Frame { at: frame.at, right: shape.Vec { x: r.x * c - a.x * s, y: r.y * c - a.y * s, z: r.z * c - a.z * s }, up: frame.up, ahead: shape.Vec { x: a.x * c + r.x * s, y: a.y * c + r.y * s, z: a.z * c + r.z * s } }
+}
+
+function repeat_row(edit reader: Reader) {
+    let count = read_count(edit reader, 500)
+    let step = read_vec(edit reader)
+    let known = reader.frames.length
+    for i in 1..count {
+        for k in 0..known {
+            let far = to_float(i)
+            push(edit reader.frames, moved(reader.frames[k], shape.Vec { x: step.x * far, y: step.y * far, z: step.z * far }))
+        }
+    }
+}
+
+function repeat_around(edit reader: Reader) {
+    let count = read_count(edit reader, 500)
+    var middle = shape.Vec {}
+    if reader.at < reader.words.length {
+        middle.x = read_number(edit reader)
+        middle.z = read_number(edit reader)
+    }
+    let known = reader.frames.length
+    for i in 1..count {
+        for k in 0..known {
+            let turned_frame = turned(moved(reader.frames[k], middle), 360.0 * degree * to_float(i) / to_float(count))
+            push(edit reader.frames, moved(turned_frame, shape.Vec { x: -middle.x, y: 0.0, z: -middle.z }))
+        }
+    }
 }
 
 function read_line(edit reader: Reader, edit model: Model) {
@@ -305,21 +408,41 @@ function read_line(edit reader: Reader, edit model: Model) {
         case "at" {
             let place = read_vec(edit reader)
             let angles = read_vec(edit reader)
-            let middle = model.moon.center
-            reader.frame = turn(shape.Vec { x: middle.x + place.x, y: middle.y + model.moon.radius + place.y, z: middle.z + place.z }, angles.x, angles.y, angles.z)
-            reader.mirrored = false
+            let origin = model.origin
+            place_frame(edit reader, turn(shape.Vec { x: origin.x + place.x, y: origin.y + place.y, z: origin.z + place.z }, angles.x, angles.y, angles.z))
         }
         case "stand" {
             let way = read_vec(edit reader)
             let spin = read_number(edit reader)
-            reader.frame = stand(model.moon, way, spin, read_number(edit reader))
-            reader.mirrored = false
+            let sink = read_number(edit reader)
+            place_frame(edit reader, stand(model.moon, way, spin, sink))
         }
         case "mirror" {
             reader.mirrored = true
         }
         case "single" {
-            reader.mirrored = false
+            let first = reader.frames[0]
+            place_frame(edit reader, first)
+        }
+        case "row" {
+            repeat_row(edit reader)
+        }
+        case "around" {
+            repeat_around(edit reader)
+        }
+        case "hill" {
+            read_hill(edit reader, edit model)
+        }
+        case "cover" {
+            model.cover = read_block(edit reader)
+            model.cover_from = model.shapes.length
+        }
+        case "mottle" {
+            let from = read_block(edit reader)
+            let to = read_block(edit reader)
+            let wide = read_count(edit reader, 100)
+            let tall = read_count(edit reader, 100)
+            push(edit model.mottles, finish.Mottle { from: from, to: to, wide: wide, tall: tall, percent: read_count(edit reader, 100) })
         }
         else {
             add_shape(edit reader, edit model)
@@ -331,7 +454,8 @@ function read_line(edit reader: Reader, edit model: Model) {
 }
 
 public function read(text: Text, edit model: Model) returns Result[Bool, Int] {
-    var reader = Reader { frame: turn(shape.Vec {}, 0.0, 0.0, 0.0) }
+    var reader = Reader {}
+    place_frame(edit reader, turn(shape.Vec {}, 0.0, 0.0, 0.0))
     var start = 0
     var number = 0
     for i in 0..text.length + 1 {
@@ -356,14 +480,28 @@ public function read(text: Text, edit model: Model) returns Result[Bool, Int] {
 }
 
 public function generate(edit land: volume.Volume, model: Model, left: Int, front: Int, size: Int) {
-    volume.reset(edit land, left, front, size, model.height, palette.moon_deep)
+    let area = volume.Area { left: left + 1, front: front + 1, right: left + size - 1, back: front + size - 1 }
+    var core = palette.moon_deep
+    if model.hill.radius > 0.0 {
+        core = palette.rock
+    }
+    volume.reset(edit land, left, front, size, model.height, core)
     if model.moon.radius > 0.0 {
         moon.generate(edit land, model.moon)
     }
-    for form in model.shapes {
-        sculpt.stamp(edit land, form, model.moon.center.x)
+    if model.hill.radius > 0.0 {
+        hill.generate(edit land, model.hill)
+    }
+    for i in 0..model.shapes.length {
+        if i == model.cover_from and model.cover > 0 {
+            finish.cover(edit land, model.cover)
+        }
+        sculpt.stamp(edit land, model.shapes[i], model.origin.x)
     }
     if model.moon.radius > 0.0 {
-        moon.paint(edit land, model.moon, volume.Area { left: left + 1, front: front + 1, right: left + size - 1, back: front + size - 1 })
+        moon.paint(edit land, model.moon, area)
+    }
+    if model.mottles.length > 0 {
+        finish.mottle(edit land, model.mottles, area)
     }
 }

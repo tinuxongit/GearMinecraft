@@ -15,6 +15,7 @@ public enum Kind {
     Ball,
     Box,
     Tube,
+    Cone,
     Pole,
     Ring,
     Cloth,
@@ -83,6 +84,12 @@ function is_in_tube(p: Vec, size: [8]Float) returns Bool {
     return is_in_rounded((part - 1.0) * min(size[0], size[2]) + round, abs(p.y) - size[1] + round, round)
 }
 
+function is_in_cone(p: Vec, size: [8]Float) returns Bool {
+    let part = (p.y / size[1] + 1.0) * 0.5
+    let radius = size[0] + (size[2] - size[0]) * part
+    return abs(p.y) <= size[1] and p.x * p.x + p.z * p.z <= radius * radius
+}
+
 function is_in_pole(p: Vec, size: [8]Float) returns Bool {
     let axis = Vec { x: size[0], y: size[1], z: size[2] }
     let part = clamp(dot(p, axis) / max(dot(axis, axis), 0.0001), -1.0, 1.0)
@@ -129,6 +136,9 @@ public function contains(shape: Shape, p: Vec) returns Bool {
         }
         case Kind.Tube {
             return is_in_tube(p, shape.size)
+        }
+        case Kind.Cone {
+            return is_in_cone(p, shape.size)
         }
         case Kind.Pole {
             return is_in_pole(p, shape.size)

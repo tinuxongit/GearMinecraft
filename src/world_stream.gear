@@ -138,23 +138,3 @@ public function add_surface(edit piece: Piece, edit land: volume.Volume) {
         }
     }
 }
-
-public function add_cubes(edit piece: Piece, land: volume.Volume) {
-    reserve(edit piece.parts[0].data, (land.solid + land.water) * 4)
-    for z in piece.front..piece.back {
-        for x in piece.left..piece.right {
-            let column = volume.column_at(land, x, z)
-            let base = volume.floor_of(land, column)
-            for y in land.lows[column]..land.tops[column] + 1 {
-                var block = land.cells[base + y]
-                if y >= land.core_from[column] and y < land.core_to[column] {
-                    block = land.core
-                }
-                if block != palette.air {
-                    push_word(edit piece.parts[0].data, pack(piece, x, y, z, block))
-                    piece.parts[0].count += 1
-                }
-            }
-        }
-    }
-}

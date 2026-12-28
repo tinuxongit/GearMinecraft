@@ -1,6 +1,12 @@
-# Shadows and textures
+# Skies, shadows and textures
 
-Both have a button on the page.
+Shadows and textures have a button on the page.
+
+## Skies
+
+- `SKIES` in `worlds.js` has the color, stars, snowflakes and light of `day`, `space` and `snow`.
+- Snowflakes are points that the shader moves, so a frame sends no data for them. `FLAKES` in `renderer.js` is their number.
+- `glow` in `palette.gear` picks the blocks that ignore shadow and shade, such as lit windows. It travels in the alpha of the palette.
 
 ## Shadows
 
@@ -9,7 +15,7 @@ Both have a button on the page.
 - Computers use a 4096 map and 9 samples, touch devices a 2048 map and 4 samples. Both are at the top of `renderer.js`.
 - With shadows off, a shader without the lookup is used, and new chunks wait until shadows are on again.
 - The lookup is moved along the side of the block by the reach of the samples. Without that, blocks shade themselves.
-- Sun direction and colors are in `worlds.js`, one set for islands and one for models.
+- Sun direction and colors are in `worlds.js`, one set for each sky.
 - Cost in the 50M world on a desktop GPU at 1280 x 900: 131 FPS with shadows, 142 without.
 
 ## Textures

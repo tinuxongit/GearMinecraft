@@ -17,7 +17,7 @@ const workerCount = Math.min(Math.max((navigator.hardwareConcurrency || 2) - 1, 
 const createWorker = () => new Worker("world-worker.js", { type: "module" });
 const idle = Array.from({ length: workerCount }, createWorker);
 
-export function loadWorld(world, mode, { onPalette, onChunk, onDone, onError }) {
+export function loadWorld(world, { onPalette, onChunk, onDone, onError }) {
     const busy = new Set();
     let stopped = false;
     const stop = () => {
@@ -68,8 +68,7 @@ export function loadWorld(world, mode, { onPalette, onChunk, onDone, onError }) 
             worker.onerror = () => fail("The world could not be loaded.");
             worker.postMessage({
                 module,
-                mode,
-                args: [mode, world.kind, ...settings].map(String),
+                args: [world.kind, ...settings].map(String),
                 work: { model, chunks: world.chunks, taken, index, count },
             });
         }

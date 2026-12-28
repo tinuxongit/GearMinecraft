@@ -1,4 +1,4 @@
-export const COLORS = 32;
+export const COLORS = 48;
 
 const PLACE = `
 uniform mat4 camera;
@@ -10,6 +10,7 @@ uvec3 placeOf(uint word) {
 const LOOK = `
 uniform vec4 palette[${COLORS}];
 uniform uvec3 layers[${COLORS}];
+uniform float glows[${COLORS}];
 uniform mat4 sun;
 uniform float lift;
 invariant gl_Position;
@@ -29,8 +30,9 @@ vec3 colorOf(uint word) {
 }
 void show(uint word, vec3 at, vec3 normal, int part, vec3 ambient, vec3 sunlight) {
     vec3 tint = colorOf(word);
-    cool = tint * ambient;
-    warm = tint * sunlight;
+    float glow = glows[word >> 22];
+    cool = tint * mix(ambient, vec3(1.15), glow);
+    warm = tint * sunlight * (1.0 - glow);
     layer = float(layers[word >> 22][part]);
     sunAt = (sun * vec4(at + normal * lift, 1.0)).xyz * 0.5 + 0.5;
     gl_Position = camera * vec4(at, 1.0);
@@ -61,25 +63,6 @@ void main() {
     shade = mix(1.0, shades[corner], corners);
     vec3 at = vec3(placeOf(face.x)) + origin + across * r + up * t;
     show(face.x, at, cross(across, up), part, ambient, sunlight);
-}`;
-
-export const CUBE_VERTEX = `#version 300 es
-precision highp float;
-precision highp int;
-layout(location = 0) in vec3 corner;
-layout(location = 1) in vec2 uv;
-layout(location = 2) in float side;
-layout(location = 3) in uint block;
-uniform vec3 ambients[6];
-uniform vec3 sunlights[6];
-uniform vec3 normals[6];
-${PLACE}
-${LOOK}
-void main() {
-    int number = int(side);
-    grainAt = uv;
-    shade = 1.0;
-    show(block, corner + vec3(placeOf(block)), normals[number], min(number, 2), ambients[number], sunlights[number]);
 }`;
 
 const SOFT_EDGE = {
@@ -158,16 +141,6 @@ void main() {
     gl_Position = camera * vec4(vec3(placeOf(face.x)) + origin + across * corner.x + up * corner.y, 1.0);
 }`;
 
-export const CUBE_SHADOW_VERTEX = `#version 300 es
-precision highp float;
-precision highp int;
-layout(location = 0) in vec3 corner;
-layout(location = 3) in uint block;
-${PLACE}
-void main() {
-    gl_Position = camera * vec4(corner + vec3(placeOf(block)), 1.0);
-}`;
-
 export const SHADOW_FRAGMENT = `#version 300 es
 precision mediump float;
 void main() {}`;
@@ -192,4 +165,28 @@ in vec3 tint;
 out vec4 color;
 void main() {
     color = vec4(tint, 1.0);
+}`;
+
+export const FLAKE_VERTEX = `#version 300 es
+precision highp float;
+uniform mat4 camera;
+uniform vec3 room;
+uniform float time;
+uniform float scale;
+float chance(float part) {
+    return fract(sin(float(gl_VertexID) * 12.9898 + part * 78.233) * 43758.5453);
+}
+void main() {
+    float sway = sin(time * (0.5 + chance(4.0)) + chance(5.0) * 6.28) * 0.012;
+    vec3 spot = vec3(chance(1.0) + sway, chance(2.0) - time * (0.02 + 0.025 * chance(6.0)), chance(3.0) + sway);
+    gl_Position = camera * vec4((fract(spot) * 1.3 - vec3(0.15, 0.1, 0.15)) * room, 1.0);
+    gl_PointSize = clamp((1.0 + chance(7.0)) * scale * 1.1 / gl_Position.w, 1.5, 24.0);
+}`;
+
+export const FLAKE_FRAGMENT = `#version 300 es
+precision mediump float;
+out vec4 color;
+void main() {
+    float far = length(gl_PointCoord - 0.5);
+    color = vec4(1.0, 1.0, 1.0, 0.85 * smoothstep(0.5, 0.2, far));
 }`;

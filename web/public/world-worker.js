@@ -2,8 +2,9 @@ import { runModule } from "./wasi.js";
 
 const DIRECTIONS = 6;
 const HEAD_WORDS = 6 + DIRECTIONS;
+const FACE_BYTES = 8;
 
-function createReader(wordsPerItem) {
+function createReader() {
     let target = null;
     let filled = 0;
     let onFull = null;
@@ -29,7 +30,7 @@ function createReader(wordsPerItem) {
             expect(HEAD_WORDS * 4, takeHead);
             postMessage({ chunk: { left, front, right, back, solid, water, counts, data } }, [data.buffer]);
         };
-        expect(items * wordsPerItem * 4, send);
+        expect(items * FACE_BYTES, send);
         if (items === 0) {
             send();
         }
@@ -78,9 +79,9 @@ function createInput({ model, chunks, taken, index, count }) {
     };
 }
 
-addEventListener("message", async ({ data: { module, mode, args, work } }) => {
+addEventListener("message", async ({ data: { module, args, work } }) => {
     try {
-        const reader = createReader(mode === "surface" ? 2 : 1);
+        const reader = createReader();
         await runModule(module, args, createInput(work), reader.add);
         reader.finish();
         postMessage({ done: true });

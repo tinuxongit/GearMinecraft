@@ -28,4 +28,4 @@ One thread in Node, on a busy desktop computer:
 | 50M | 3953 ms | 980 ms |
 | 100M | 13379 ms | 2392 ms |
 
-The output of these four worlds was the same byte for byte before and after.
+The output of these four worlds was the same byte for byte before and after. The 10M row is the island that the snow castle replaced. The castle takes about 1.1 s on one thread.

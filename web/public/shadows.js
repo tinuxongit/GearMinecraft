@@ -1,6 +1,6 @@
 import { FACES } from "./faces.js";
 import { buildProgram } from "./program.js";
-import { CUBE_SHADOW_VERTEX, SHADOW_FRAGMENT, SURFACE_SHADOW_VERTEX } from "./shaders.js";
+import { SHADOW_FRAGMENT, SURFACE_SHADOW_VERTEX } from "./shaders.js";
 
 const PADDING = 3;
 const KERNEL_REACH = 2.3;
@@ -62,17 +62,14 @@ function createMap(gl, size) {
 }
 
 export function createShadows(gl, size) {
-    const programs = {
-        surface: buildProgram(gl, SURFACE_SHADOW_VERTEX, SHADOW_FRAGMENT),
-        cubes: buildProgram(gl, CUBE_SHADOW_VERTEX, SHADOW_FRAGMENT),
-    };
+    const { program, at } = buildProgram(gl, SURFACE_SHADOW_VERTEX, SHADOW_FRAGMENT);
     const target = createMap(gl, size);
     let world = null;
     let sun = null;
     let waiting = [];
     let drawn = 0;
 
-    const drawSurface = (at) => {
+    const drawWaiting = () => {
         for (const [direction, face] of FACES.entries()) {
             if (dot(face.normal, world.shading.sun) <= 0) {
                 continue;
@@ -85,14 +82,6 @@ export function createShadows(gl, size) {
                 gl.bindVertexArray(parts[direction].vao);
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, parts[direction].count);
             }
-        }
-    };
-
-    const drawCubes = (at) => {
-        for (const { parts, left, front } of waiting) {
-            gl.uniform2ui(at.place, left, front);
-            gl.bindVertexArray(parts[0].vao);
-            gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0, parts[0].count);
         }
     };
 
@@ -114,23 +103,22 @@ export function createShadows(gl, size) {
                 waiting.push(chunk);
             }
         },
-        update(mode) {
+        update() {
             if (waiting.length === 0) {
                 return;
             }
-            const { program, at } = programs[mode];
             gl.bindFramebuffer(gl.FRAMEBUFFER, target);
             gl.viewport(0, 0, size, size);
             gl.useProgram(program);
             gl.uniformMatrix4fv(at.camera, false, sun.matrix);
-            (mode === "surface" ? drawSurface : drawCubes)(at);
+            drawWaiting();
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             drawn += waiting.length;
             waiting = [];
         },
-        apply(at) {
-            gl.uniformMatrix4fv(at.sun, false, sun.matrix);
-            gl.uniform1f(at.lift, (sun.widest / size) * KERNEL_REACH);
+        apply(uniforms) {
+            gl.uniformMatrix4fv(uniforms.sun, false, sun.matrix);
+            gl.uniform1f(uniforms.lift, (sun.widest / size) * KERNEL_REACH);
         },
     };
 }

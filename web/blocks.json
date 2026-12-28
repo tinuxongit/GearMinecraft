@@ -1,9 +1,13 @@
 {
-    "tints": { "grass": "grass", "foliage": "foliage", "water": [63, 118, 228] },
+    "tints": { "grass": "grass", "foliage": "foliage", "water": [63, 118, 228], "pine": [97, 153, 97], "cold": [222, 236, 255], "slate": [150, 172, 226], "roof": [112, 156, 255] },
     "tiles": {
         "grass_top": { "texture": "grass_block_top", "tint": "grass" },
         "grass_side": { "texture": "grass_block_side", "overlay": "grass_block_side_overlay", "tint": "grass" },
         "leaves": { "texture": "oak_leaves", "tint": "foliage" },
+        "cold_bricks": { "texture": "quartz_bricks", "tint": "cold" },
+        "roof_tiles": { "texture": "stone_bricks", "tint": "roof" },
+        "slate_bricks": { "texture": "stone_bricks", "tint": "slate" },
+        "needles": { "texture": "spruce_leaves", "tint": "pine" },
         "sea": { "texture": "water_still", "tint": "water" }
     },
     "blocks": {
@@ -20,7 +24,23 @@
         "moon_light": ["calcite"],
         "moon": ["stone"],
         "moon_dark": ["andesite"],
-        "moon_deep": ["deepslate"]
+        "moon_deep": ["deepslate"],
+        "snow_brick": ["cold_bricks"],
+        "snow_shade": ["polished_diorite"],
+        "frost": ["snow"],
+        "ice": ["packed_ice"],
+        "deep_ice": ["blue_ice"],
+        "roof": ["roof_tiles"],
+        "fur": ["black_wool"],
+        "fur_light": ["gray_wool"],
+        "silver": ["light_gray_wool"],
+        "hide": ["light_gray_terracotta"],
+        "pine": ["needles"],
+        "lamp": ["glowstone"],
+        "glow_ice": ["sea_lantern"],
+        "timber": ["spruce_planks"],
+        "slate": ["slate_bricks"],
+        "mouth": ["red_terracotta"]
     },
     "materials": [
         "*_wool",

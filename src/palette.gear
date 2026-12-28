@@ -13,6 +13,10 @@ public let moon_light = 11
 public let moon = 12
 public let moon_dark = 13
 public let moon_deep = 14
+public let frost = 34
+public let ice = 35
+public let lamp = 43
+public let glow_ice = 44
 
 let colors = [
     [0, 0, 0],
@@ -46,12 +50,28 @@ let colors = [
     [178, 232, 250],
     [150, 240, 92],
     [222, 52, 66],
-    [236, 112, 120]
+    [236, 112, 120],
+    [236, 242, 250],
+    [198, 214, 234],
+    [216, 231, 247],
+    [150, 206, 244],
+    [84, 150, 222],
+    [58, 98, 176],
+    [54, 47, 56],
+    [88, 78, 88],
+    [146, 144, 156],
+    [122, 104, 106],
+    [44, 98, 84],
+    [255, 204, 108],
+    [132, 232, 246],
+    [126, 84, 58],
+    [84, 92, 116],
+    [156, 40, 54]
 ]
 
-public let count = 32
+public let count = 48
 
-let names = ["air", "rock", "loam", "turf", "shore", "water", "rime", "bark", "amber_leaf", "rose_leaf", "crystal", "moon_light", "moon", "moon_dark", "moon_deep", "suit", "suit_shade", "coral", "teal", "navy", "steel", "rubber", "gold", "skin", "blush", "hair", "ink", "white", "glass", "lime", "red", "tongue"]
+let names = ["air", "rock", "loam", "turf", "shore", "water", "rime", "bark", "amber_leaf", "rose_leaf", "crystal", "moon_light", "moon", "moon_dark", "moon_deep", "suit", "suit_shade", "coral", "teal", "navy", "steel", "rubber", "gold", "skin", "blush", "hair", "ink", "white", "glass", "lime", "red", "tongue", "snow_brick", "snow_shade", "frost", "ice", "deep_ice", "roof", "fur", "fur_light", "silver", "hide", "pine", "lamp", "glow_ice", "timber", "slate", "mouth"]
 
 public function find(name: Text) returns Option[Int] {
     for i in 1..count {
@@ -64,6 +84,13 @@ public function find(name: Text) returns Option[Int] {
 
 public function color(block: Int) returns [3]Int {
     return colors[block]
+}
+
+public function glow(block: Int) returns Int {
+    if block == lamp or block == glow_ice {
+        return 255
+    }
+    return 0
 }
 
 public function hash(x: Int, y: Int, z: Int) returns Int {

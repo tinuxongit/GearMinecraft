@@ -1,0 +1,66 @@
+import "palette.gear" as palette
+import "volume.gear" as volume
+
+let drifts = 40
+
+public struct Mottle {
+    from: Int
+    to: Int
+    wide: Int
+    tall: Int
+    percent: Int
+}
+
+function is_wall(land: volume.Volume, at: Int, block: Int) returns Bool {
+    return land.cells[at] != palette.air and land.cells[at] != block
+}
+
+function is_slope(land: volume.Volume, at: Int, block: Int) returns Bool {
+    for step in [land.stride, land.row] {
+        if is_wall(land, at - step, block) or is_wall(land, at + step, block) {
+            return true
+        }
+    }
+    return false
+}
+
+public function cover(edit land: volume.Volume, block: Int) {
+    for z in land.front + 1..land.front + land.size - 1 {
+        for x in land.left + 1..land.left + land.size - 1 {
+            let column = volume.column_at(land, x, z)
+            let base = volume.floor_of(land, column)
+            var y = land.tops[column]
+            while y >= land.core_to[column] and y >= 0 and land.cells[base + y] == palette.air {
+                y -= 1
+            }
+            if y >= land.core_to[column] and y >= 0 and land.cells[base + y] != block and palette.glow(land.cells[base + y]) == 0 and (palette.hash(x / 6, 9, z / 6) % 100 < drifts or not is_slope(land, base + y + 1, block)) {
+                volume.put(edit land, x, y + 1, z, block)
+            }
+        }
+    }
+}
+
+function mottle_cells(edit land: volume.Volume, mottles: List[Mottle], x: Int, z: Int, from: Int, to: Int) {
+    let base = volume.floor_of(land, volume.column_at(land, x, z))
+    for y in from..to {
+        let block = land.cells[base + y]
+        if block != palette.air {
+            for rule in mottles {
+                if block == rule.from and volume.is_open(land, base + y) and palette.hash(x / rule.wide, y / rule.tall, z / rule.wide) % 100 < rule.percent {
+                    land.cells[base + y] = rule.to
+                }
+            }
+        }
+    }
+}
+
+public function mottle(edit land: volume.Volume, mottles: List[Mottle], area: volume.Area) {
+    for z in area.front..area.back {
+        for x in area.left..area.right {
+            let column = volume.column_at(land, x, z)
+            let low = land.lows[column]
+            mottle_cells(edit land, mottles, x, z, low, land.core_from[column])
+            mottle_cells(edit land, mottles, x, z, max(low, land.core_to[column]), land.tops[column] + 1)
+        }
+    }
+}
