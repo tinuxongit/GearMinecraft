@@ -1,15 +1,15 @@
 import "faces.gear" as faces
 import "palette.gear" as palette
-import "world.gear" as world
+import "volume.gear" as volume
 
-function covers(land: world.World, x: Int, y: Int, z: Int) returns Int {
-    if world.block_at(land, x, y, z) == palette.air {
+function covers(land: volume.Volume, x: Int, y: Int, z: Int) returns Int {
+    if volume.block_at(land, x, y, z) == palette.air {
         return 0
     }
     return 1
 }
 
-public function level(land: world.World, outside: faces.Cell, shape: faces.Face, corner: Int) returns Int {
+public function level(land: volume.Volume, outside: faces.Cell, shape: faces.Face, corner: Int) returns Int {
     let r = faces.right(corner) * 2 - 1
     let t = faces.top(corner) * 2 - 1
     let a = shape.across

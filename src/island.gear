@@ -1,0 +1,151 @@
+import "noise.gear" as noise
+import "palette.gear" as palette
+import "volume.gear" as volume
+
+public let side = 256
+public let height = 64
+let margin = 4
+let outside = -1
+
+public struct Plan {
+    side: Int
+    height: Int
+    depth: Int
+    relief: Float
+}
+
+public struct Island {
+    plan: Plan
+    left: Int = 0
+    front: Int = 0
+    size: Int = 0
+    levels: List[Int]
+}
+
+public function million() returns Plan {
+    return Plan { side: side, height: height, depth: 0, relief: 1.0 }
+}
+
+function level_at(island: Island, x: Int, z: Int) returns Int {
+    return island.levels[(z - island.front + margin) * (island.size + margin * 2) + x - island.left + margin]
+}
+
+function scaled(plan: Plan, value: Int) returns Int {
+    return to_int(to_float(value) * plan.relief)
+}
+
+function ground(plan: Plan, x: Int, z: Int) returns Int {
+    let rolling = noise.smooth(x, z, scaled(plan, 48), 1) * 0.62 + noise.smooth(x, z, scaled(plan, 21), 2) * 0.27 + noise.smooth(x, z, scaled(plan, 9), 3) * 0.11
+    let ridge = 1.0 - abs(noise.smooth(x, z, scaled(plan, 70), 44) * 2.0 - 1.0)
+    let peak = max(noise.smooth(x, z, scaled(plan, 90), 45) - 0.42, 0.0) * 1.7
+    let altitude = 1.5 + rolling * 17.0 + ridge * ridge * peak * 40.0
+    return clamp(plan.depth + to_int(altitude * plan.relief), 3, plan.height - 16)
+}
+
+function sea_level(plan: Plan) returns Int {
+    return plan.depth + scaled(plan, 9)
+}
+
+function top_block(plan: Plan, level: Int) returns Int {
+    if level <= sea_level(plan) + 1 {
+        return palette.shore
+    }
+    if level > plan.depth + scaled(plan, 30) {
+        return palette.rime
+    }
+    if level > plan.depth + scaled(plan, 23) {
+        return palette.rock
+    }
+    return palette.turf
+}
+
+function fill_column(edit land: volume.Volume, island: Island, x: Int, z: Int) {
+    let level = level_at(island, x, z)
+    let sea = sea_level(island.plan)
+    volume.set_core(edit land, x, z, 0, level - 2)
+    for y in level - 2..level {
+        volume.put(edit land, x, y, z, palette.loam)
+    }
+    volume.put(edit land, x, level, z, top_block(island.plan, level))
+    for y in level + 1..sea + 1 {
+        volume.put(edit land, x, y, z, palette.water)
+    }
+}
+
+function plant_tree(edit land: volume.Volume, x: Int, z: Int, level: Int) {
+    let trunk = 4 + palette.hash(x, 11, z) % 4
+    var leaf = palette.amber_leaf
+    if noise.smooth(x, z, 40, 8) > 0.55 {
+        leaf = palette.rose_leaf
+    }
+    let crown = level + trunk
+    for up in -2..3 {
+        let reach = 3 - max(up, 0) - max(-up - 1, 0)
+        for dx in -reach..reach + 1 {
+            for dz in -reach..reach + 1 {
+                if dx * dx + dz * dz <= reach * reach + 1 {
+                    volume.put(edit land, x + dx, crown + up, z + dz, leaf)
+                }
+            }
+        }
+    }
+    for y in level + 1..crown + 1 {
+        volume.put(edit land, x, y, z, palette.bark)
+    }
+}
+
+function grow_crystal(edit land: volume.Volume, x: Int, z: Int, level: Int) {
+    let tall = 5 + palette.hash(x, 13, z) % 8
+    for up in 1..tall {
+        volume.put(edit land, x, level + up, z, palette.crystal)
+        if up < tall / 2 {
+            volume.put(edit land, x + 1, level + up, z, palette.crystal)
+            volume.put(edit land, x, level + up, z + 1, palette.crystal)
+        }
+    }
+}
+
+function decorate(edit land: volume.Volume, island: Island, x: Int, z: Int) {
+    let level = level_at(island, x, z)
+    let top = top_block(island.plan, level)
+    let pick = palette.hash(x, 7, z)
+    if top == palette.turf and pick % 70 == 0 {
+        plant_tree(edit land, x, z, level)
+    }
+    if top == palette.rock and pick % 90 == 0 {
+        grow_crystal(edit land, x, z, level)
+    }
+}
+
+function is_inside(plan: Plan, x: Int, z: Int) returns Bool {
+    return x >= 0 and z >= 0 and x < plan.side and z < plan.side
+}
+
+function measure_levels(edit island: Island) {
+    clear(edit island.levels)
+    for z in island.front - margin..island.front + island.size + margin {
+        for x in island.left - margin..island.left + island.size + margin {
+            if is_inside(island.plan, x, z) {
+                push(edit island.levels, ground(island.plan, x, z))
+            } else {
+                push(edit island.levels, outside)
+            }
+        }
+    }
+}
+
+public function generate(edit land: volume.Volume, plan: Plan, left: Int, front: Int, size: Int) {
+    var island = Island { plan: plan, left: left, front: front, size: size }
+    volume.reset(edit land, left, front, size, plan.height, palette.rock)
+    measure_levels(edit island)
+    for z in max(front, 0)..min(front + size, plan.side) {
+        for x in max(left, 0)..min(left + size, plan.side) {
+            fill_column(edit land, island, x, z)
+        }
+    }
+    for z in max(front - margin, margin)..min(front + size + margin, plan.side - margin) {
+        for x in max(left - margin, margin)..min(left + size + margin, plan.side - margin) {
+            decorate(edit land, island, x, z)
+        }
+    }
+}

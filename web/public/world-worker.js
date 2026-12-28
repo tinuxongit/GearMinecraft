@@ -68,11 +68,10 @@ function createReader(wordsPerItem) {
     };
 }
 
-addEventListener("message", async ({ data: { mode, world } }) => {
+addEventListener("message", async ({ data: { module, mode, input, args } }) => {
     try {
         const reader = createReader(mode === "surface" ? 2 : 1);
-        const args = [mode, world.side, world.height, world.depth, world.relief].map(String);
-        await runModule("world.wasm", args, reader.add);
+        await runModule(module, args, input, reader.add);
         reader.finish();
         postMessage({ done: true });
     } catch (error) {

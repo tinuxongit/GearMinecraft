@@ -9,6 +9,10 @@ public let bark = 7
 public let amber_leaf = 8
 public let rose_leaf = 9
 public let crystal = 10
+public let moon_light = 11
+public let moon = 12
+public let moon_dark = 13
+public let moon_deep = 14
 
 let colors = [
     [0, 0, 0],
@@ -21,10 +25,42 @@ let colors = [
     [96, 62, 58],
     [238, 150, 62],
     [226, 98, 124],
-    [168, 128, 250]
+    [168, 128, 250],
+    [232, 228, 246],
+    [196, 192, 220],
+    [154, 150, 188],
+    [112, 108, 150],
+    [250, 244, 232],
+    [206, 204, 214],
+    [244, 104, 84],
+    [48, 182, 178],
+    [44, 52, 96],
+    [158, 170, 190],
+    [54, 54, 68],
+    [255, 200, 64],
+    [250, 196, 158],
+    [246, 142, 130],
+    [112, 62, 44],
+    [34, 28, 48],
+    [255, 255, 255],
+    [178, 232, 250],
+    [150, 240, 92],
+    [222, 52, 66],
+    [236, 112, 120]
 ]
 
-public let count = 11
+public let count = 32
+
+let names = ["air", "rock", "loam", "turf", "shore", "water", "rime", "bark", "amber_leaf", "rose_leaf", "crystal", "moon_light", "moon", "moon_dark", "moon_deep", "suit", "suit_shade", "coral", "teal", "navy", "steel", "rubber", "gold", "skin", "blush", "hair", "ink", "white", "glass", "lime", "red", "tongue"]
+
+public function find(name: Text) returns Option[Int] {
+    for i in 1..count {
+        if name == names[i] {
+            return Option.Some(i)
+        }
+    }
+    return Option.None
+}
 
 public function color(block: Int) returns [3]Int {
     return colors[block]

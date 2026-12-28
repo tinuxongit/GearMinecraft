@@ -1,0 +1,146 @@
+public struct Vec {
+    x: Float = 0.0
+    y: Float = 0.0
+    z: Float = 0.0
+}
+
+public struct Frame {
+    at: Vec
+    right: Vec
+    up: Vec
+    ahead: Vec
+}
+
+public enum Kind {
+    Ball,
+    Box,
+    Tube,
+    Pole,
+    Ring,
+    Cloth,
+    Glyph
+}
+
+public enum Mode {
+    Fill,
+    Paint,
+    Carve
+}
+
+public struct Shape {
+    kind: Kind
+    mode: Mode
+    block: Int
+    mirrored: Bool
+    frame: Frame
+    middle: Vec
+    reach: Vec
+    size: [8]Float
+}
+
+public function dot(a: Vec, b: Vec) returns Float {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+public function cross(a: Vec, b: Vec) returns Vec {
+    return Vec { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+public function unit(v: Vec) returns Vec {
+    let length = max(sqrt(dot(v, v)), 0.0001)
+    return Vec { x: v.x / length, y: v.y / length, z: v.z / length }
+}
+
+public function to_world(frame: Frame, v: Vec) returns Vec {
+    let r = frame.right
+    let u = frame.up
+    let a = frame.ahead
+    return Vec { x: frame.at.x + r.x * v.x + u.x * v.y + a.x * v.z, y: frame.at.y + r.y * v.x + u.y * v.y + a.y * v.z, z: frame.at.z + r.z * v.x + u.z * v.y + a.z * v.z }
+}
+
+function square(value: Float) returns Float {
+    return value * value
+}
+
+function is_in_rounded(across: Float, along: Float, round: Float) returns Bool {
+    return across <= round and along <= round and square(max(across, 0.0)) + square(max(along, 0.0)) <= round * round
+}
+
+function is_in_box(p: Vec, size: [8]Float) returns Bool {
+    let round = size[3]
+    let x = abs(p.x) - size[0] + round
+    let y = abs(p.y) - size[1] + round
+    let z = abs(p.z) - size[2] + round
+    if x > round or y > round or z > round {
+        return false
+    }
+    return square(max(x, 0.0)) + square(max(y, 0.0)) + square(max(z, 0.0)) <= round * round
+}
+
+function is_in_tube(p: Vec, size: [8]Float) returns Bool {
+    let part = sqrt(square(p.x / size[0]) + square(p.z / size[2]))
+    let round = size[3]
+    return is_in_rounded((part - 1.0) * min(size[0], size[2]) + round, abs(p.y) - size[1] + round, round)
+}
+
+function is_in_pole(p: Vec, size: [8]Float) returns Bool {
+    let axis = Vec { x: size[0], y: size[1], z: size[2] }
+    let part = clamp(dot(p, axis) / max(dot(axis, axis), 0.0001), -1.0, 1.0)
+    let gap = Vec { x: p.x - axis.x * part, y: p.y - axis.y * part, z: p.z - axis.z * part }
+    let radius = size[3] + (size[4] - size[3]) * (part + 1.0) * 0.5
+    return dot(gap, gap) <= radius * radius
+}
+
+function is_in_ring(p: Vec, size: [8]Float) returns Bool {
+    let part = sqrt(square(p.x / size[0]) + square(p.y / size[1]))
+    return square((part - 1.0) * min(size[0], size[1])) + p.z * p.z <= size[2] * size[2]
+}
+
+function is_in_cloth(p: Vec, size: [8]Float) returns Bool {
+    let shift = size[3] * sin((p.x + size[0]) / size[4])
+    return abs(p.x) <= size[0] and abs(p.y) <= size[1] and abs(p.z - shift) <= size[2]
+}
+
+function is_in_glyph(p: Vec, size: [8]Float) returns Bool {
+    let column = to_int(floor(p.x / size[0] + size[3] * 0.5))
+    let row = to_int(floor(size[4] * 0.5 - p.y / size[0]))
+    if column < 0 or row < 0 or column >= to_int(size[3]) or row >= to_int(size[4]) or abs(p.z) > size[1] {
+        return false
+    }
+    let index = row * to_int(size[3]) + column
+    var bits = to_int(size[5])
+    if index >= 40 {
+        bits = to_int(size[7])
+    } else {
+        if index >= 20 {
+            bits = to_int(size[6])
+        }
+    }
+    return bit_and(shift_right(bits, index % 20), 1) == 1
+}
+
+public function contains(shape: Shape, p: Vec) returns Bool {
+    match shape.kind {
+        case Kind.Ball {
+            return square(p.x / shape.size[0]) + square(p.y / shape.size[1]) + square(p.z / shape.size[2]) <= 1.0
+        }
+        case Kind.Box {
+            return is_in_box(p, shape.size)
+        }
+        case Kind.Tube {
+            return is_in_tube(p, shape.size)
+        }
+        case Kind.Pole {
+            return is_in_pole(p, shape.size)
+        }
+        case Kind.Ring {
+            return is_in_ring(p, shape.size)
+        }
+        case Kind.Cloth {
+            return is_in_cloth(p, shape.size)
+        }
+        case Kind.Glyph {
+            return is_in_glyph(p, shape.size)
+        }
+    }
+}

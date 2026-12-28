@@ -13,7 +13,9 @@ A world of 256 x 256 columns with 1,096,964 solid blocks. The camera circles it 
 | File | Job |
 | --- | --- |
 | `million.gear` | Window, loop and measuring |
-| `world.gear` | Blocks and terrain of a whole world or one part of it |
+| `volume.gear` | Blocks of a whole world or one part of it |
+| `island.gear` | Terrain, lakes and trees |
+| `noise.gear` | Smooth random heights |
 | `palette.gear` | Block numbers and colors |
 | `faces.gear` | Corners and winding of a cube |
 | `occlusion.gear` | How dark each corner of a face is |

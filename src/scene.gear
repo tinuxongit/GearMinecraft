@@ -2,7 +2,8 @@ import "faces.gear" as faces
 import "orbit.gear" as orbit
 import "palette.gear" as palette
 import "terrain_mesh.gear" as terrain_mesh
-import "world.gear" as world
+import "island.gear" as island
+import "volume.gear" as volume
 
 public enum Mode {
     Surface,
@@ -49,9 +50,9 @@ function upload_grain(gpu: Gpu, edit out: GpuTexture) returns GpuStatus {
     return gpu_create_texture(gpu, size, size, 1, pixels, GpuFilter.NearestMipmap, GpuWrap.Repeat, edit out)
 }
 
-function upload_surface(gpu: Gpu, land: world.World, edit scene: Scene) returns Result[Bool, GpuStatus] {
+function upload_surface(gpu: Gpu, land: volume.Volume, edit scene: Scene) returns Result[Bool, GpuStatus] {
     var meshes = List[terrain_mesh.ChunkMesh]()
-    let across = world.side / terrain_mesh.chunk
+    let across = island.side / terrain_mesh.chunk
     for z in 0..across {
         for x in 0..across {
             push(edit meshes, terrain_mesh.ChunkMesh { chunk_x: x, chunk_z: z })
@@ -84,15 +85,15 @@ function upload_cube(gpu: Gpu, edit out: GpuBuffer) returns GpuStatus {
     return gpu_upload_mesh(gpu, vertices, indices, edit out)
 }
 
-function upload_every_cube(gpu: Gpu, land: world.World, edit scene: Scene) returns Result[Bool, GpuStatus] {
+function upload_every_cube(gpu: Gpu, land: volume.Volume, edit scene: Scene) returns Result[Bool, GpuStatus] {
     try check(upload_cube(gpu, edit scene.cube))
     let total = land.solid + land.water
     var instances = List[Float]()
     reserve(edit instances, total * 20)
-    for y in 0..world.height {
-        for z in 0..world.side {
-            for x in 0..world.side {
-                let block = world.block_at(land, x, y, z)
+    for y in 0..island.height {
+        for z in 0..island.side {
+            for x in 0..island.side {
+                let block = volume.block_at(land, x, y, z)
                 if block != palette.air {
                     let place = orbit.place(to_float(x), to_float(y), to_float(z))
                     for value in place {
@@ -112,7 +113,7 @@ function upload_every_cube(gpu: Gpu, land: world.World, edit scene: Scene) retur
     return check(gpu_upload_instances(gpu, instances, edit scene.cubes))
 }
 
-public function load(gpu: Gpu, land: world.World, edit scene: Scene) returns Result[Bool, GpuStatus] {
+public function load(gpu: Gpu, land: volume.Volume, edit scene: Scene) returns Result[Bool, GpuStatus] {
     try check(upload_grain(gpu, edit scene.grain))
     try upload_surface(gpu, land, edit scene)
     return upload_every_cube(gpu, land, edit scene)

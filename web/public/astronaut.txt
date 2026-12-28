@@ -1,0 +1,266 @@
+# size side height
+# moon center-x center-y center-z radius craters free-space-at-the-top
+# at x y z pitch yaw roll: next shapes stand here, measured from the top of the moon
+# stand direction-x direction-y direction-z spin sink: next shapes stand on the moon there
+# mirror and single: whether next shapes are repeated on the other side
+# mode kind color x y z ...
+size 600 976
+moon 300 292 300 284 170 118
+crater 0.75 0.5 0.62 62
+crater -0.25 0.1 1 70
+crater -0.9 0.05 0.35 52
+crater 0.45 -0.35 0.85 48
+crater 0.9 0.2 -0.4 66
+crater -0.6 0.45 -0.75 58
+crater 0.2 0.72 0.78 26
+
+# boots
+at 0 -4 0 0 0 0
+mirror
+fill tube rubber 39 6 12 30 7 45 4
+carve box air 39 0 -14 31 2.5 3 0
+carve box air 39 0 0 31 2.5 3 0
+carve box air 39 0 14 31 2.5 3 0
+carve box air 39 0 28 31 2.5 3 0
+carve box air 39 0 42 31 2.5 3 0
+fill ball coral 39 18 12 27 24 39
+fill tube suit_shade 39 14 12 31 3 46 2
+fill pole coral 38 20 -6 25 37 40 -4 27
+paint box suit 39 22 45 30 9 9 2
+fill tube teal 37 44 -3 31 6 31 5
+fill box gold 37 44 28 7 5 4 2
+paint pole suit 26 32 34 2.4 52 27 36 2.4
+paint pole suit 52 32 34 2.4 26 27 36 2.4
+paint pole suit 26 25 42 2.4 52 20 44 2.4
+paint pole suit 52 25 42 2.4 26 20 44 2.4
+
+# legs
+fill pole suit 37 48 -2 25 31 98 0 31
+fill tube suit_shade 36 57 -2 29 2.5 29 2
+fill tube suit_shade 35 64 -1 29.5 2.5 29.5 2
+fill tube suit_shade 32 91 0 32.5 2.5 32.5 2
+fill ball teal 36 76 22 17 15 12
+paint ball gold 36 76 34 7 6 5
+paint box coral 63 80 0 7 26 5 0
+fill box suit_shade 60 84 4 6 12 13 3
+fill box coral 63 93 4 6 4 14 2
+fill ball gold 69 91 4 2.5 2.5 2.5
+
+# body
+single
+fill ball suit 0 104 0 58 32 44
+fill ball suit 0 150 0 66 60 50
+fill tube suit_shade 0 132 0 64 2 48.5 2
+fill tube suit_shade 0 170 0 63.5 2 47.5 2
+fill tube navy 0 112 0 62 7 47 4
+fill box gold 0 112 47 12 10 5 3
+fill box navy 0 112 51 8 6 3 1
+fill glyph gold 0 112 54 1.6 2 .#.#./#####/.#.#./#####/.#.#.
+mirror
+fill box teal 35 110 42 11 12 8 4
+fill box coral 35 118 43 12 5 9 3
+fill ball gold 35 115 52 2.5 2.5 2.5
+paint box navy 36 160 20 6 52 60 0
+fill box gold 36 184 33 8 4 7 2
+
+# control panel on the chest
+single
+fill box steel 0 150 47 37 23 12 6
+fill box suit 0 150 50 34 20 11 5
+fill box navy -12 156 59 17 10 4 2
+fill pole lime -27 154 63 1.3 -20 154 63 1.3
+fill pole lime -20 154 63 1.3 -17 161 63 1.3
+fill pole lime -17 161 63 1.3 -13 148 63 1.3
+fill pole lime -13 148 63 1.3 -9 158 63 1.3
+fill pole lime -9 158 63 1.3 -6 154 63 1.3
+fill pole lime -6 154 63 1.3 3 154 63 1.3
+fill box teal 19 161 60 9 4 3 1
+fill ball red 14 151 61 4 4 4
+fill ball gold 25 151 61 4 4 4
+fill ball lime -25 138 60 3.5 3.5 3.5
+fill ball coral -16 138 60 3.5 3.5 3.5
+fill ball teal -7 138 60 3.5 3.5 3.5
+fill tube steel 10 138 60 6 6 5 1
+fill box navy 23 139 60 7 2 3 0
+fill box gold 26 139 62 2 5 3 1
+fill box suit 0 182 41 27 7 6 3
+fill glyph navy 0 182 47 2.4 1.6 ###.###..#..##./#...##..#.#.#.#/#.#.#...###.##./###.###.#.#.#.#
+
+# hoses
+mirror
+fill pole coral 33 144 52 5 55 128 48 5
+fill pole coral 55 128 48 5 72 132 16 5
+fill pole coral 72 132 16 5 68 140 -28 5
+fill pole coral 68 140 -28 5 44 146 -52 5
+fill ball steel 33 144 54 7.5 7.5 7.5
+fill ball gold 55 128 48 6.5 6.5 6.5
+fill ball gold 72 132 16 6.5 6.5 6.5
+fill ball gold 68 140 -28 6.5 6.5 6.5
+
+# backpack
+single
+fill box suit_shade 0 154 -66 54 58 24 12
+fill box teal 0 204 -66 56 12 26 10
+paint box navy 0 190 -66 60 1.6 60 0
+fill box steel 0 156 -90 20 30 5 4
+fill glyph gold 0 164 -95 3.6 2.5 ..#..#../.######./.######./###..###/###..###/.######./..#..#..
+paint box navy 0 136 -95 14 1.4 3 0
+paint box navy 0 131 -95 14 1.4 3 0
+mirror
+fill tube coral 37 156 -92 16 38 16 15
+fill tube gold 37 134 -92 17.5 3 17.5 2
+fill tube gold 37 178 -92 17.5 3 17.5 2
+fill tube steel 37 198 -92 6 7 6 2
+fill ball red 37 207 -92 5 5 5
+fill tube steel 30 96 -72 13 7 13 3
+fill tube rubber 30 88 -72 17 6 17 3
+carve tube air 30 83 -72 12 7 12 0
+fill box navy 57 160 -66 3 26 14 2
+fill ball lime 60 178 -60 3 3 3
+fill ball gold 60 168 -60 3 3 3
+
+# neck
+single
+fill tube navy 0 197 0 52 7 50 5
+fill tube coral 0 205 0 58 6 56 5
+fill tube steel 0 213 0 54 4 52 3
+
+# helmet
+fill ball suit 0 272 0 91 80 86
+paint box coral 0 330 -10 13 40 78 0
+paint box navy 15 330 -10 2 40 78 0
+paint box navy -15 330 -10 2 40 78 0
+paint box suit_shade 0 250 -62 90 2 32 0
+paint box suit_shade 0 292 -62 90 2 32 0
+fill ball teal 0 266 45 77 61 47
+fill ball gold 0 266 52 71 55 45
+carve ball air 0 266 78 65 49 48
+fill ball navy 0 266 24 65 50 34
+
+# face
+fill ball skin 0 262 25 57 47 45
+fill ball hair 0 301 26 48 18 38
+fill ball hair -20 294 56 22 10 14
+fill ball hair 8 297 58 24 9 13
+fill ball hair 33 292 50 14 9 13
+fill ball hair 4 306 60 9 9 10
+mirror
+paint ball white 21 264 66 14.5 18 20
+paint ball ink 19.5 263 66 9.5 13 22
+paint ball teal 19.5 257 67 6 5 22
+paint pole hair 13 286 60 3 30 286 56 3
+paint ball blush 38 246 54 10 7 20
+single
+paint ball white 25 269 66 3.8 4.4 24
+paint ball white -14 269 66 3.8 4.4 24
+paint ball white 15 258 66 2 2 24
+paint ball white -24 258 66 2 2 24
+fill ball blush 0 252 70 6 5 6
+paint ball red 0 241 60 16 11 24
+paint ball tongue 0 234 60 10 6 24
+paint box white 0 243 60 11 2 24 0
+paint box skin 0 251 58 11 5 11 0
+fill ball blush 0 252 70 6 5 6
+
+# light on the glass
+fill pole glass -50 279 85 2.4 -38 297 82 2.4
+fill pole glass -42 274 90 1.8 -28 295 87 1.8
+fill pole white 45 242 86 2 51 252 86 2
+
+# sides of the helmet
+at 0 -4 0 0 0 0
+mirror
+fill pole steel 84 268 -4 26 92 268 -4 26
+fill pole coral 90 268 -4 21 97 268 -4 21
+fill pole navy 98 268 -4 13 106 268 -4 12
+fill pole gold 108 268 -4 6 113 268 -4 5
+single
+fill box steel -70 322 26 13 9 16 4
+fill box gold -70 322 42 10 7 4 2
+fill box white -70 322 46 7 5 3 1
+fill pole steel 58 330 -24 4 74 374 -30 2.6
+fill ring navy 62 341 -25 6 6 2.4
+fill ball coral 75 380 -30 9 9 9
+fill ball white 71 384 -23 2.6 2.6 2.6
+
+# raised arm
+fill ball suit -68 176 0 30 29 29
+paint box coral -78 186 0 26 3 30 0
+fill pole suit -72 178 0 25 -114 194 8 23
+fill pole suit -114 194 8 23 -134 242 14 21
+fill ball suit_shade -114 192 8 25 25 25
+fill ball teal -122 184 9 19 17 19
+fill pole suit_shade -90 185 3 27 -92 186 4 27
+fill pole teal -134 246 14 25 -136 254 15 25
+fill pole gold -136 257 15 23 -137 260 15 23
+fill ball coral -141 282 17 25 25 17
+fill pole coral -156 296 17 11 -174 318 19 10
+fill pole coral -143 300 17 11 -149 330 19 10
+fill pole coral -128 297 17 11 -124 325 19 10
+fill pole coral -124 276 18 10 -106 288 24 9
+paint ball suit -141 281 34 13 13 9
+paint glyph gold -141 281 34 3 10 .#.#./#####/.#.#./#####/.#.#.
+
+# arm with the flag
+fill ball suit 68 176 0 30 29 29
+paint box coral 78 186 0 26 3 30 0
+fill pole suit 72 178 0 25 106 146 14 23
+fill pole suit 106 146 14 23 128 150 40 21
+fill ball suit_shade 106 145 14 25 25 25
+fill ball teal 112 138 6 19 17 19
+fill pole teal 124 149 35 25 128 150 41 25
+fill pole gold 130 150 44 23 132 150 46 23
+fill tube steel 142 140 62 4.5 190 4.5 1
+fill ball coral 138 151 58 23 23 20
+fill pole coral 128 162 76 8 156 162 72 8
+fill pole coral 128 150 79 8 158 150 74 8
+fill pole coral 128 138 76 8 156 138 72 8
+fill pole coral 136 170 48 8 148 172 66 7
+fill ball gold 142 334 62 10 10 10
+
+# flag
+fill cloth suit 206 280 62 62 44 3 9 20
+fill cloth coral 206 280 62 57 39 4 9 20
+paint glyph gold 206 280 62 6 20 ..#..#../.######./.######./###..###/###..###/.######./..#..#..
+
+# footprints
+stand 0.02 1 -0.36 0 2
+carve box air 0 2 0 11 6 18 4
+stand -0.12 1 -0.5 8 2
+carve box air 0 2 0 11 6 18 4
+stand 0.05 1 -0.66 14 2
+carve box air 0 2 0 11 6 18 4
+stand -0.09 1 -0.84 20 2
+carve box air 0 2 0 11 6 18 4
+
+# little rocket
+stand -0.74 0.68 0.36 20 5
+fill tube suit_shade 0 5 0 34 4 34 3
+fill pole rubber 0 12 0 12 0 22 0 17
+fill ball suit 0 70 0 27 54 27
+paint box coral 0 112 0 30 18 30 0
+paint box navy 0 93 0 30 2 30 0
+paint box teal 0 34 0 30 6 30 0
+fill ball gold 0 126 0 5 7 5
+fill ball gold 0 76 19 15 15 11
+fill ball navy 0 76 22 11 11 11
+fill ball glass -3 79 25 5 5 9
+fill pole coral 24 38 0 7 40 8 0 8
+fill pole coral -24 38 0 7 -40 8 0 8
+fill pole coral 0 38 24 7 0 8 40 8
+fill pole coral 0 38 -24 7 0 8 -40 8
+
+# little neighbour in the crater
+stand 0.27 0.74 0.62 0 -2
+fill ball lime 0 14 0 19 20 17
+fill ball lime -12 2 8 8 6 11
+fill ball lime 12 2 8 8 6 11
+fill pole lime 0 30 0 5 0 44 2 4
+fill ball white 0 50 4 11 11 11
+fill ball ink 0 50 12 6 7 5
+fill ball white 2 53 16 2.2 2.2 2.2
+fill pole lime -17 16 2 5 -29 30 6 4
+fill pole lime 17 16 2 5 28 6 8 4
+paint ball blush -10 15 14 4 3 6
+paint ball blush 10 15 14 4 3 6
+paint box ink 0 12 16 5 1.6 6 0

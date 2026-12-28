@@ -1,0 +1,59 @@
+import "palette.gear" as palette
+import "shape.gear" as shape
+import "volume.gear" as volume
+
+struct Bounds {
+    low: [3]Int
+    high: [3]Int
+}
+
+function first_cell(value: Float) returns Int {
+    return to_int(floor(value))
+}
+
+function find_bounds(land: volume.Volume, form: shape.Shape, middle: shape.Vec, center_x: Float) returns Bounds {
+    let r = form.frame.right
+    let u = form.frame.up
+    let a = form.frame.ahead
+    let x = abs(r.x) * form.reach.x + abs(u.x) * form.reach.y + abs(a.x) * form.reach.z + 1.0
+    let y = abs(r.y) * form.reach.x + abs(u.y) * form.reach.y + abs(a.y) * form.reach.z + 1.0
+    let z = abs(r.z) * form.reach.x + abs(u.z) * form.reach.y + abs(a.z) * form.reach.z + 1.0
+    var place = middle.x
+    if form.mirrored {
+        place = center_x * 2.0 - middle.x
+    }
+    let low = [max(first_cell(place - x), land.left), max(first_cell(middle.y - y), 0), max(first_cell(middle.z - z), land.front)]
+    let high = [min(first_cell(place + x) + 1, land.left + land.size), min(first_cell(middle.y + y) + 1, land.height), min(first_cell(middle.z + z) + 1, land.front + land.size)]
+    return Bounds { low: low, high: high }
+}
+
+function mark(edit land: volume.Volume, form: shape.Shape, x: Int, y: Int, z: Int) {
+    if form.mode == shape.Mode.Carve {
+        volume.put(edit land, x, y, z, palette.air)
+        return
+    }
+    if form.mode == shape.Mode.Fill or volume.block_at(land, x, y, z) != palette.air {
+        volume.put(edit land, x, y, z, form.block)
+    }
+}
+
+public function stamp(edit land: volume.Volume, form: shape.Shape, center_x: Float) {
+    let middle = shape.to_world(form.frame, form.middle)
+    let bounds = find_bounds(land, form, middle, center_x)
+    let frame = form.frame
+    for z in bounds.low[2]..bounds.high[2] {
+        for x in bounds.low[0]..bounds.high[0] {
+            var place = to_float(x) + 0.5
+            if form.mirrored {
+                place = center_x * 2.0 - place
+            }
+            for y in bounds.low[1]..bounds.high[1] {
+                let gap = shape.Vec { x: place - middle.x, y: to_float(y) + 0.5 - middle.y, z: to_float(z) + 0.5 - middle.z }
+                let p = shape.Vec { x: shape.dot(gap, frame.right), y: shape.dot(gap, frame.up), z: shape.dot(gap, frame.ahead) }
+                if shape.contains(form, p) {
+                    mark(edit land, form, x, y, z)
+                }
+            }
+        }
+    }
+}

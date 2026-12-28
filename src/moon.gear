@@ -1,0 +1,152 @@
+import "noise.gear" as noise
+import "palette.gear" as palette
+import "shape.gear" as shape
+import "volume.gear" as volume
+
+let crust = 24.0
+let rise = 7.0
+let rim_end = 1.4
+
+public struct Crater {
+    at: shape.Vec
+    radius: Float
+}
+
+public struct Moon {
+    center: shape.Vec
+    radius: Float = 0.0
+    craters: List[Crater]
+}
+
+struct Ground {
+    shift: Float
+    tone: Int
+}
+
+function chance(index: Int, part: Int) returns Float {
+    return to_float(palette.hash(index, part, 5) % 65536) / 65536.0
+}
+
+public function add_crater(edit moon: Moon, direction: shape.Vec, radius: Float) {
+    let way = shape.unit(direction)
+    push(edit moon.craters, Crater { at: shape.Vec { x: way.x * moon.radius, y: way.y * moon.radius, z: way.z * moon.radius }, radius: radius })
+}
+
+public function scatter_craters(edit moon: Moon, count: Int, clear_top: Float) {
+    for i in 0..count {
+        let y = chance(i, 1) * 2.0 - 1.0
+        let angle = chance(i, 2) * 6.2831855
+        let flat = sqrt(max(1.0 - y * y, 0.0))
+        let size = chance(i, 3)
+        let radius = 6.0 + 48.0 * size * size * size
+        let way = shape.Vec { x: cos(angle) * flat, y: y, z: sin(angle) * flat }
+        let from_top = sqrt(max(2.0 - 2.0 * y, 0.0)) * moon.radius
+        if from_top > clear_top + radius * rim_end {
+            add_crater(edit moon, way, radius)
+        }
+    }
+}
+
+function near_craters(moon: Moon, land: volume.Volume, edit near: List[Crater]) {
+    clear(edit near)
+    let half = to_float(land.size) / 2.0
+    let x = to_float(land.left) + half - moon.center.x
+    let z = to_float(land.front) + half - moon.center.z
+    for crater in moon.craters {
+        let reach = crater.radius * rim_end + half + crust
+        if abs(crater.at.x - x) < reach and abs(crater.at.z - z) < reach {
+            push(edit near, crater)
+        }
+    }
+}
+
+function ground_at(near: List[Crater], p: shape.Vec) returns Ground {
+    var shift = 0.0
+    var tone = 0
+    for crater in near {
+        let gap = shape.Vec { x: p.x - crater.at.x, y: p.y - crater.at.y, z: p.z - crater.at.z }
+        let far = shape.dot(gap, gap)
+        let edge = crater.radius * rim_end
+        if far < edge * edge {
+            let part = sqrt(far) / crater.radius
+            if part < 0.85 {
+                shift -= min(crater.radius * 0.3, 14.0) * (1.0 - part * part * part * part)
+                tone = palette.moon_dark
+            } else {
+                let bump = 1.0 - abs(part - 1.05) / 0.35
+                shift += min(crater.radius * 0.12, 5.0) * max(bump, 0.0)
+                tone = palette.moon_light
+            }
+        }
+    }
+    return Ground { shift: clamp(shift, -crust + 4.0, rise - 1.0), tone: tone }
+}
+
+function patch(p: shape.Vec) returns Int {
+    let x = to_int(p.x) + 1000
+    let y = to_int(p.y) + 1000
+    let z = to_int(p.z) + 1000
+    let mixed = noise.smooth(x, y, 90, 21) + noise.smooth(y, z, 90, 22) + noise.smooth(z, x, 90, 23)
+    if mixed > 1.75 {
+        return palette.moon_dark
+    }
+    if mixed < 1.05 {
+        return palette.moon_light
+    }
+    return palette.moon
+}
+
+function fill_cell(edit land: volume.Volume, moon: Moon, near: List[Crater], x: Int, y: Int, z: Int) {
+    let p = shape.Vec { x: to_float(x) + 0.5 - moon.center.x, y: to_float(y) + 0.5 - moon.center.y, z: to_float(z) + 0.5 - moon.center.z }
+    let distance = sqrt(shape.dot(p, p))
+    if distance > moon.radius + rise {
+        return
+    }
+    let grow = moon.radius / max(distance, 1.0)
+    let ground = ground_at(near, shape.Vec { x: p.x * grow, y: p.y * grow, z: p.z * grow })
+    let deep = moon.radius + ground.shift - distance
+    if deep < 0.0 {
+        return
+    }
+    var block = palette.moon_deep
+    if deep < 5.0 {
+        block = ground.tone
+        if block == palette.air {
+            block = patch(p)
+        }
+    }
+    volume.put(edit land, x, y, z, block)
+}
+
+public function generate(edit land: volume.Volume, moon: Moon) {
+    var near = List[Crater]()
+    near_craters(moon, land, edit near)
+    let outer = moon.radius + rise
+    let inner = moon.radius - crust
+    for z in land.front..land.front + land.size {
+        for x in land.left..land.left + land.size {
+            let across = to_float(x) + 0.5 - moon.center.x
+            let along = to_float(z) + 0.5 - moon.center.z
+            let flat = across * across + along * along
+            if flat < outer * outer {
+                let half = sqrt(outer * outer - flat)
+                let low = max(to_int(floor(moon.center.y - half)), 0)
+                let high = min(to_int(ceil(moon.center.y + half)), land.height)
+                var from = high
+                var to = high
+                if flat < inner * inner {
+                    let core = sqrt(inner * inner - flat)
+                    from = to_int(ceil(moon.center.y - core))
+                    to = max(to_int(floor(moon.center.y + core)), from)
+                    volume.set_core(edit land, x, z, from, to)
+                }
+                for y in low..from {
+                    fill_cell(edit land, moon, near, x, y, z)
+                }
+                for y in to..high {
+                    fill_cell(edit land, moon, near, x, y, z)
+                }
+            }
+        }
+    }
+}

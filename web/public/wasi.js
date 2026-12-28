@@ -1,7 +1,8 @@
 const BAD_DESCRIPTOR = 8;
 const WRONG_EXIT = /^exit [1-9]/;
 
-function createImports(module, args, onOutput, onError, getMemory) {
+function createImports(module, args, input, onOutput, onError, getMemory) {
+    let unread = new TextEncoder().encode(input);
     const encoded = args.map((arg) => new TextEncoder().encode(`${arg}\0`));
     const view = () => new DataView(getMemory().buffer);
     const calls = {
@@ -39,6 +40,18 @@ function createImports(module, args, onOutput, onError, getMemory) {
             view().setUint32(written, total, true);
             return 0;
         },
+        fd_read(_descriptor, list, count, read) {
+            let total = 0;
+            for (let i = 0; i < count; i++) {
+                const start = view().getUint32(list + i * 8, true);
+                const part = unread.subarray(0, view().getUint32(list + i * 8 + 4, true));
+                new Uint8Array(getMemory().buffer).set(part, start);
+                unread = unread.subarray(part.length);
+                total += part.length;
+            }
+            view().setUint32(read, total, true);
+            return 0;
+        },
         fd_prestat_get: () => BAD_DESCRIPTOR,
         random_get(start, length) {
             crypto.getRandomValues(new Uint8Array(getMemory().buffer, start, length));
@@ -56,17 +69,13 @@ function createImports(module, args, onOutput, onError, getMemory) {
     return imports;
 }
 
-export async function runModule(url, args, onOutput) {
-    const response = await fetch(url);
-    if (!response.ok) {
-        throw new Error(`${url}: ${response.status}`);
-    }
-    const module = await WebAssembly.compile(await response.arrayBuffer());
+export async function runModule(module, args, input, onOutput) {
     let memory;
     let problem = "";
     const imports = createImports(
         module,
-        [url, ...args],
+        ["world", ...args],
+        input,
         onOutput,
         (bytes) => {
             problem += new TextDecoder().decode(bytes.slice());

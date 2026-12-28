@@ -1,6 +1,6 @@
 # Browser version
 
-[test.commonpowered.com](https://test.commonpowered.com) shows six worlds, from 1 to 50 million solid blocks. Gear has no GPU in the browser yet, so Gear makes the blocks and faces as WebAssembly and WebGL 2 draws them.
+[test.commonpowered.com](https://test.commonpowered.com) shows seven worlds of up to 100 million solid blocks. The biggest is an astronaut on the moon. Gear has no GPU in the browser yet, so Gear makes the blocks and faces as WebAssembly and WebGL 2 draws them.
 
 ```sh
 sh web/build.sh
@@ -15,11 +15,14 @@ cd web && npx wrangler@4 deploy
 | `src/world_stream.gear` | Faces or cubes of one 64 x 64 chunk |
 | `web/public/worlds.json` | The selectable worlds |
 | `web/public/worlds.js` | Reads and checks that file |
+| `web/public/loader.js` | Shares the chunks among up to 8 workers, 4 on touch devices |
 | `web/public/world-worker.js`, `wasi.js` | Run the module off the main thread and split its output into chunks |
+| `web/public/astronaut.txt` | The 100M world, see [models.md](models.md) |
 | `web/public/renderer.js`, `shaders.js` | WebGL buffers and draws |
-| `web/public/camera.js` | Camera that always fits the whole world |
+| `web/public/camera.js` | Camera that fits the whole world at zoom 1 |
+| `web/public/pointer.js` | Dragging, pinching and the wheel |
 | `web/public/benchmark.js` | FPS without the limit of the screen |
-| `web/public/app.js` | Buttons, dragging and the main loop |
+| `web/public/app.js` | Buttons and the main loop |
 | `web/wrangler.jsonc` | Worker name and domain |
 
 ## Worlds
@@ -28,15 +31,23 @@ A new entry in `worlds.json` needs no code.
 
 | Field | Meaning |
 | --- | --- |
-| `side` | Columns per side, up to 1024 |
-| `height` | Highest possible block. The ground stays 16 below it |
-| `depth` | Extra layers of rock under everything |
-| `relief` | Size of hills and lakes in percent |
+| `kind` | `island` or `model` |
+| `side` | Columns per side |
+| `height` | Highest possible block, up to 1023. The ground of an island stays 16 below it |
+| `depth` | Island: extra layers of rock under everything |
+| `relief` | Island: size of hills and lakes in percent |
+| `file` | Model: its text file |
+| `focus` | Model: height the camera looks at when zoomed in |
+| `outline` | Model: rings of height and radius that enclose it. The camera fits them on screen |
 
 ## Data
 
-- Gear makes one chunk at a time, so memory stays small for every world size.
+- Gear makes one chunk at a time, so memory stays small for every world size. Chunks are sorted from the center, and each worker takes every n-th one.
+- The buried rock of a column is stored as a range and never filled block by block. That is what makes big worlds fast.
 - The output is the palette (count, then RGBA), then each chunk: left, front, right, back, solid, water and six counts as 32-bit words, then the items.
+- A position word has x (6 bits), z (6), y (10) and block (10), counted from the corner of the chunk.
 - A face has 8 bytes: position and block in one word, four corner shades in the other. Faces are grouped by direction, so whole groups that look away are not drawn. A cube has 4 bytes.
+- On upright screens the world is fitted between the panel and the buttons.
+- Blocks smaller than a pixel must not get brighter than their color: the shade is `centroid` and clamped, the color is `flat`. Otherwise antialiasing leaves white dots.
 - The FPS number stops at the refresh rate of the screen. Benchmark draws for 5 seconds without that limit and waits for the GPU after each frame.
 - Triangles counts what the last frame drew.

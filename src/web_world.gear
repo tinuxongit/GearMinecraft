@@ -1,5 +1,7 @@
+import "island.gear" as island
+import "model.gear" as model
 import "palette.gear" as palette
-import "world.gear" as world
+import "volume.gear" as volume
 import "world_stream.gear" as world_stream
 
 enum Shape {
@@ -7,9 +9,10 @@ enum Shape {
     Cubes
 }
 
-struct Request {
+struct Share {
     shape: Shape
-    plan: world.Plan
+    index: Int
+    count: Int
 }
 
 function read_number(text: String, low: Int, high: Int) returns Option[Int] {
@@ -30,8 +33,8 @@ function read_number(text: String, low: Int, high: Int) returns Option[Int] {
     return Option.Some(value)
 }
 
-function read_request() returns Option[Request] {
-    if arg_count() != 6 {
+function read_share() returns Option[Share] {
+    if arg_count() < 5 {
         return Option.None
     }
     var shape = Shape.Surface
@@ -42,11 +45,27 @@ function read_request() returns Option[Request] {
             return Option.None
         }
     }
-    let side = try read_number(arg(2), 64, 1024)
-    let height = try read_number(arg(3), 32, 256)
-    let depth = try read_number(arg(4), 0, height - 24)
-    let relief = try read_number(arg(5), 50, 400)
-    return Option.Some(Request { shape: shape, plan: world.Plan { side: side, height: height, depth: depth, relief: to_float(relief) / 100.0 } })
+    let count = try read_number(arg(3), 1, 64)
+    let index = try read_number(arg(2), 0, count - 1)
+    return Option.Some(Share { shape: shape, index: index, count: count })
+}
+
+function read_plan() returns Option[island.Plan] {
+    if arg_count() != 9 {
+        return Option.None
+    }
+    let side = try read_number(arg(5), 64, 4096)
+    let height = try read_number(arg(6), 32, 1023)
+    let depth = try read_number(arg(7), 0, height - 24)
+    let relief = try read_number(arg(8), 50, 400)
+    return Option.Some(island.Plan { side: side, height: height, depth: depth, relief: to_float(relief) / 100.0 })
+}
+
+function reject(message: Text) {
+    set_exit_code(1)
+    if write_stderr(message) != IoStatus.Ok {
+        set_exit_code(1)
+    }
 }
 
 function send(data: Bytes) {
@@ -67,7 +86,7 @@ function send_palette() {
     send(colors)
 }
 
-function send_piece(piece: world_stream.Piece, land: world.World) {
+function send_piece(piece: world_stream.Piece, land: volume.Volume) {
     var head = Bytes()
     let values = [piece.left, piece.front, piece.right, piece.back, land.solid, land.water]
     for value in values {
@@ -82,35 +101,89 @@ function send_piece(piece: world_stream.Piece, land: world.World) {
     }
 }
 
-function send_world(request: Request) {
-    var land = world.World {}
-    var piece = world_stream.Piece {}
-    let across = (request.plan.side + world_stream.chunk - 1) / world_stream.chunk
-    send_palette()
-    for z in 0..across {
-        for x in 0..across {
-            world_stream.start(edit piece, edit land, request.plan, x, z)
-            if request.shape == Shape.Cubes {
-                world_stream.add_cubes(edit piece, land)
-            } else {
-                world_stream.add_surface(edit piece, land)
-            }
-            send_piece(piece, land)
-        }
+function send_blocks(edit piece: world_stream.Piece, edit land: volume.Volume, shape: Shape) {
+    volume.count_blocks(edit land, piece.left, piece.front, piece.right, piece.back)
+    if shape == Shape.Cubes {
+        world_stream.add_cubes(edit piece, land)
+    } else {
+        world_stream.add_surface(edit piece, land)
     }
+    send_piece(piece, land)
+}
+
+function finish() {
     if flush_stdout() != IoStatus.Ok {
         set_exit_code(1)
     }
 }
 
+function send_island(share: Share, plan: island.Plan) {
+    var land = volume.Volume {}
+    var piece = world_stream.Piece {}
+    var spots = List[world_stream.Spot]()
+    world_stream.order(plan.side, edit spots)
+    let border = world_stream.border
+    send_palette()
+    for i in 0..spots.length {
+        if i % share.count == share.index {
+            world_stream.open(edit piece, plan.side, spots[i].x, spots[i].z)
+            island.generate(edit land, plan, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+            send_blocks(edit piece, edit land, share.shape)
+        }
+    }
+    finish()
+}
+
+function send_model(share: Share) {
+    var source = Text()
+    var statue = model.empty()
+    if read_stdin(1048576, edit source) != IoStatus.Ok {
+        reject("cannot read the model")
+        return
+    }
+    match model.read(source, edit statue) {
+        case Result.Ok(_) {}
+        case Result.Error(line) {
+            var message = Text()
+            append(edit message, "model line ", line, " is wrong")
+            reject(message)
+            return
+        }
+    }
+    var land = volume.Volume {}
+    var piece = world_stream.Piece {}
+    var spots = List[world_stream.Spot]()
+    world_stream.order(statue.side, edit spots)
+    let border = world_stream.border
+    send_palette()
+    for i in 0..spots.length {
+        if i % share.count == share.index {
+            world_stream.open(edit piece, statue.side, spots[i].x, spots[i].z)
+            model.generate(edit land, statue, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+            send_blocks(edit piece, edit land, share.shape)
+        }
+    }
+    finish()
+}
+
 function main() {
-    match read_request() {
-        case Option.Some(request) {
-            send_world(request)
+    match read_share() {
+        case Option.Some(share) {
+            if arg(4) == "model" {
+                send_model(share)
+                return
+            }
+            match read_plan() {
+                case Option.Some(plan) {
+                    send_island(share, plan)
+                }
+                case Option.None {
+                    reject("the island settings are wrong")
+                }
+            }
         }
         case Option.None {
-            print("usage: web_world surface|cubes side height depth relief")
-            set_exit_code(1)
+            reject("usage: web_world surface|cubes index count model|island ...")
         }
     }
 }

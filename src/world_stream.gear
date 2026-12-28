@@ -1,14 +1,20 @@
 import "faces.gear" as faces
 import "occlusion.gear" as occlusion
 import "palette.gear" as palette
-import "world.gear" as world
+import "volume.gear" as volume
 
 public let chunk = 64
-let border = 1
+public let border = 1
 
 public struct Part {
     data: Bytes
     count: Int = 0
+}
+
+public struct Spot {
+    x: Int
+    z: Int
+    far: Int
 }
 
 public struct Piece {
@@ -26,15 +32,15 @@ public function push_word(edit out: Bytes, value: Int) {
     push(edit out, bit_and(shift_right(value, 24), 255))
 }
 
-function pack(x: Int, y: Int, z: Int, block: Int) returns Int {
-    return x + z * 1024 + y * 1048576 + block * 268435456
+function pack(piece: Piece, x: Int, y: Int, z: Int, block: Int) returns Int {
+    return x - piece.left + (z - piece.front) * 64 + y * 4096 + block * 4194304
 }
 
-public function start(edit piece: Piece, edit land: world.World, plan: world.Plan, chunk_x: Int, chunk_z: Int) {
+public function open(edit piece: Piece, side: Int, chunk_x: Int, chunk_z: Int) {
     piece.left = chunk_x * chunk
     piece.front = chunk_z * chunk
-    piece.right = min(piece.left + chunk, plan.side)
-    piece.back = min(piece.front + chunk, plan.side)
+    piece.right = min(piece.left + chunk, side)
+    piece.back = min(piece.front + chunk, side)
     while piece.parts.length < faces.count {
         push(edit piece.parts, Part {})
     }
@@ -42,53 +48,67 @@ public function start(edit piece: Piece, edit land: world.World, plan: world.Pla
         clear(edit part.data)
         part.count = 0
     }
-    world.generate(edit land, plan, piece.left - border, piece.front - border, chunk + border * 2)
-    world.count_blocks(edit land, piece.left, piece.front, piece.right, piece.back)
 }
 
-function first_open(land: world.World, x: Int, z: Int) returns Int {
-    let along_x = min(world.level_at(land, x - 1, z), world.level_at(land, x + 1, z))
-    let along_z = min(world.level_at(land, x, z - 1), world.level_at(land, x, z + 1))
-    return min(world.level_at(land, x, z), min(along_x, along_z) + 1)
+function is_nearer(a: Spot, b: Spot) returns Bool {
+    return a.far < b.far
 }
 
-function add_faces(edit piece: Piece, land: world.World, x: Int, y: Int, z: Int, block: Int) {
+public function order(side: Int, edit spots: List[Spot]) {
+    clear(edit spots)
+    let across = (side + chunk - 1) / chunk
+    for z in 0..across {
+        for x in 0..across {
+            let gap_x = x * 2 + 1 - across
+            let gap_z = z * 2 + 1 - across
+            push(edit spots, Spot { x: x, z: z, far: gap_x * gap_x + gap_z * gap_z })
+        }
+    }
+    sort(edit spots, is_nearer)
+}
+
+function add_faces(edit piece: Piece, land: volume.Volume, x: Int, y: Int, z: Int, block: Int) {
     for i in 0..faces.count {
         let shape = faces.face(i)
         let outside = faces.Cell { x: x + shape.normal.x, y: y + shape.normal.y, z: z + shape.normal.z }
-        if outside.y >= 0 and world.block_at(land, outside.x, outside.y, outside.z) == palette.air {
+        if outside.y >= 0 and volume.block_at(land, outside.x, outside.y, outside.z) == palette.air {
             var corners = 0
             for corner in 0..4 {
                 corners += shift_left(occlusion.level(land, outside, shape, corner), corner * 2)
             }
-            push_word(edit piece.parts[i].data, pack(x, y, z, block))
+            push_word(edit piece.parts[i].data, pack(piece, x, y, z, block))
             push_word(edit piece.parts[i].data, corners)
             piece.parts[i].count += 1
         }
     }
 }
 
-public function add_surface(edit piece: Piece, land: world.World) {
+public function add_surface(edit piece: Piece, land: volume.Volume) {
     for z in piece.front..piece.back {
         for x in piece.left..piece.right {
-            for y in first_open(land, x, z)..world.top_at(land, x, z) + 1 {
-                let block = world.block_at(land, x, y, z)
-                if block != palette.air {
-                    add_faces(edit piece, land, x, y, z, block)
+            let column = volume.column_at(land, x, z)
+            let hidden = volume.hidden_span(land, x, z)
+            for y in land.lows[column]..land.tops[column] + 1 {
+                if y < hidden.from or y >= hidden.to {
+                    let block = volume.block_at(land, x, y, z)
+                    if block != palette.air {
+                        add_faces(edit piece, land, x, y, z, block)
+                    }
                 }
             }
         }
     }
 }
 
-public function add_cubes(edit piece: Piece, land: world.World) {
+public function add_cubes(edit piece: Piece, land: volume.Volume) {
     reserve(edit piece.parts[0].data, (land.solid + land.water) * 4)
     for z in piece.front..piece.back {
         for x in piece.left..piece.right {
-            for y in 0..world.top_at(land, x, z) + 1 {
-                let block = world.block_at(land, x, y, z)
+            let column = volume.column_at(land, x, z)
+            for y in land.lows[column]..land.tops[column] + 1 {
+                let block = volume.block_at(land, x, y, z)
                 if block != palette.air {
-                    push_word(edit piece.parts[0].data, pack(x, y, z, block))
+                    push_word(edit piece.parts[0].data, pack(piece, x, y, z, block))
                     piece.parts[0].count += 1
                 }
             }

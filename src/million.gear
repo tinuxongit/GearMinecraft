@@ -3,7 +3,8 @@ import "orbit.gear" as orbit
 import "overlay.gear" as overlay
 import "scene.gear" as scene
 import "stats.gear" as stats
-import "world.gear" as world
+import "island.gear" as island
+import "volume.gear" as volume
 
 let width = 1920
 let height = 1080
@@ -15,7 +16,7 @@ struct App {
     gpu: Gpu
     screen: Window
     target: GpuTarget
-    land: world.World
+    land: volume.Volume
     scene: scene.Scene
     overlay: overlay.Overlay
 }
@@ -63,8 +64,8 @@ function camera_at(us: Int, across: Int, down: Int) returns orbit.Orbit {
 
 function load(edit app: App) returns Result[Bool, GpuStatus] {
     let start = clock_us()
-    world.generate(edit app.land, world.million(), 0, 0, world.side)
-    world.count_blocks(edit app.land, 0, 0, world.side, world.side)
+    island.generate(edit app.land, island.million(), 0, 0, island.side)
+    volume.count_blocks(edit app.land, 0, 0, island.side, island.side)
     let generated = clock_us()
     try scene.check(gpu_open(edit app.gpu))
     try scene.load(app.gpu, app.land, edit app.scene)
@@ -91,7 +92,7 @@ function measure(edit app: App, mode: scene.Mode) returns Result[stats.Summary, 
     var before = start
     while window_poll(edit app.screen) and before - start < warmup_us + measure_us {
         let camera = camera_at(before - start, window_width(app.screen), window_height(app.screen))
-        all_seen = all_seen and orbit.sees_everything(camera, world.height)
+        all_seen = all_seen and orbit.sees_everything(camera, island.height)
         try draw_frame(edit app, camera, mode)
         try scene.check(gpu_present(edit app.target))
         let now = clock_us()

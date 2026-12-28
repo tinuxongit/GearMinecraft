@@ -1,0 +1,23 @@
+import "palette.gear" as palette
+
+function lattice(x: Int, z: Int, seed: Int) returns Float {
+    return to_float(palette.hash(x, seed, z) % 4096) / 4095.0
+}
+
+function ease(t: Float) returns Float {
+    return t * t * (3.0 - 2.0 * t)
+}
+
+public function smooth(x: Int, z: Int, size: Int, seed: Int) returns Float {
+    let left = x / size
+    let near = z / size
+    let across = ease(to_float(x % size) / to_float(size))
+    let along = ease(to_float(z % size) / to_float(size))
+    let a = lattice(left, near, seed)
+    let b = lattice(left + 1, near, seed)
+    let c = lattice(left, near + 1, seed)
+    let d = lattice(left + 1, near + 1, seed)
+    let first = a + (b - a) * across
+    let second = c + (d - c) * across
+    return first + (second - first) * along
+}

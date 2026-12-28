@@ -14,9 +14,10 @@ GCC must be on PATH. `million.exe` reads `assets/` from its own folder, so it st
 | --- | --- |
 | Million-block test | [docs/million.md](docs/million.md) |
 | Browser version | [docs/web.md](docs/web.md) |
+| Models such as the astronaut | [docs/models.md](docs/models.md) |
 
 ## Rules
 
 - Run `gear fmt --check` and `gear check` before a commit.
-- `world.gear` knows nothing about the GPU. `scene.gear` owns every GPU buffer of the world.
+- `volume.gear`, `island.gear` and `model.gear` know nothing about the GPU. `scene.gear` owns every GPU buffer of the world.
 - `vendor/gear_std/` is copied from Gear and never edited here.

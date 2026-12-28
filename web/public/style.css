@@ -126,6 +126,33 @@ button:disabled {
 }
 
 @media (max-width: 480px) {
+    main {
+        right: max(var(--gap), env(safe-area-inset-right));
+        padding: 6px 10px;
+        font-size: 15px;
+    }
+
+    h1 {
+        font-size: 20px;
+    }
+
+    dl {
+        grid: auto auto / auto-flow auto;
+        justify-content: space-between;
+        gap: 0 8px;
+        margin-top: 2px;
+    }
+
+    dd {
+        text-align: left;
+    }
+
+    #status {
+        position: absolute;
+        top: 6px;
+        right: 10px;
+    }
+
     fieldset {
         gap: 6px;
     }
