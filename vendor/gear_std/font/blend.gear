@@ -1,0 +1,32 @@
+public struct Mask {
+    start: Int
+    width: Int
+    height: Int
+}
+
+function mix(under: Int, over: Int, level: Int) returns Int {
+    return (under * (255 - level) + over * level + 127) / 255
+}
+
+function mix_pixel(under: Int, over: Int, level: Int) returns Int {
+    let red = mix(bit_and(shift_right(under, 16), 255), bit_and(shift_right(over, 16), 255), level)
+    let green = mix(bit_and(shift_right(under, 8), 255), bit_and(shift_right(over, 8), 255), level)
+    let blue = mix(bit_and(under, 255), bit_and(over, 255), level)
+    return red * 65536 + green * 256 + blue
+}
+
+public function draw(coverage: Bytes, mask: Mask, x: Int, y: Int, color: Int, edit pixels: List[Int], width: Int) {
+    let height = pixels.length / width
+    let first = max(0, -x)
+    let last = min(mask.width, width - x)
+    for row in max(0, -y)..min(mask.height, height - y) {
+        let source = mask.start + row * mask.width
+        let target = (y + row) * width + x
+        for column in first..last {
+            let level = coverage[source + column]
+            if level > 0 {
+                pixels[target + column] = mix_pixel(pixels[target + column], color, level)
+            }
+        }
+    }
+}

@@ -1,0 +1,77 @@
+import "faces.gear" as faces
+import "palette.gear" as palette
+import "world.gear" as world
+
+public let chunk = 32
+
+public struct ChunkMesh {
+    chunk_x: Int
+    chunk_z: Int
+    vertices: Bytes
+    indices: List[Int]
+    faces: Int = 0
+}
+
+function push_short(edit out: Bytes, value: Int) {
+    push(edit out, bit_and(value, 255))
+    push(edit out, bit_and(shift_right(value, 8), 255))
+}
+
+function covers(land: world.World, x: Int, y: Int, z: Int) returns Int {
+    if world.block_at(land, x, y, z) == palette.air {
+        return 0
+    }
+    return 1
+}
+
+function corner_light(land: world.World, out: faces.Cell, shape: faces.Face, r: Int, t: Int) returns Int {
+    let a = shape.across
+    let b = shape.up
+    let beside = covers(land, out.x + a.x * r, out.y + a.y * r, out.z + a.z * r)
+    let over = covers(land, out.x + b.x * t, out.y + b.y * t, out.z + b.z * t)
+    if beside + over == 2 {
+        return 128
+    }
+    let diagonal = covers(land, out.x + a.x * r + b.x * t, out.y + a.y * r + b.y * t, out.z + a.z * r + b.z * t)
+    return 255 - (beside + over + diagonal) * 38
+}
+
+function push_face(edit mesh: ChunkMesh, land: world.World, at: faces.Cell, shape: faces.Face, tint: [3]Int, shade: Int) {
+    let outside = faces.Cell { x: at.x + shape.normal.x, y: at.y + shape.normal.y, z: at.z + shape.normal.z }
+    var lights = [0, 0, 0, 0]
+    for i in 0..4 {
+        let corner = faces.corner_at(shape, i)
+        lights[i] = corner_light(land, outside, shape, faces.right(i) * 2 - 1, faces.top(i) * 2 - 1)
+        push_short(edit mesh.vertices, at.x - mesh.chunk_x * chunk + corner.x)
+        push_short(edit mesh.vertices, at.y + corner.y)
+        push_short(edit mesh.vertices, at.z - mesh.chunk_z * chunk + corner.z)
+        push_short(edit mesh.vertices, 0)
+        push_short(edit mesh.vertices, faces.right(i) * 256)
+        push_short(edit mesh.vertices, 256 - faces.top(i) * 256)
+        for part in tint {
+            push(edit mesh.vertices, part * lights[i] * shade / 65025)
+        }
+        push(edit mesh.vertices, 255)
+    }
+    faces.push_quad(edit mesh.indices, mesh.faces * 4, lights[0] + lights[2] < lights[1] + lights[3])
+    mesh.faces += 1
+}
+
+public function build(edit mesh: ChunkMesh, land: world.World) {
+    for y in 0..world.height {
+        for z in mesh.chunk_z * chunk..(mesh.chunk_z + 1) * chunk {
+            for x in mesh.chunk_x * chunk..(mesh.chunk_x + 1) * chunk {
+                let block = world.block_at(land, x, y, z)
+                if block != palette.air {
+                    let at = faces.Cell { x: x, y: y, z: z }
+                    for i in 0..faces.count {
+                        let shape = faces.face(i)
+                        if world.block_at(land, x + shape.normal.x, y + shape.normal.y, z + shape.normal.z) == palette.air {
+                            push_face(edit mesh, land, at, shape, palette.color(block), palette.shade(x, y, z))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

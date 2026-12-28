@@ -1,0 +1,45 @@
+public struct Summary {
+    frames: Int = 0
+    average_fps: Int = 0
+    low_fps: Int = 0
+    average_us: Int = 0
+}
+
+function is_slower(a: Int, b: Int) returns Bool {
+    return a > b
+}
+
+public function summarize(edit times: List[Int]) returns Summary {
+    let frames = times.length
+    if frames == 0 {
+        return Summary {}
+    }
+    sort(edit times, is_slower)
+    var total = 0
+    for time in times {
+        total += time
+    }
+    let slowest = max(frames / 100, 1)
+    var slow_total = 0
+    for i in 0..slowest {
+        slow_total += times[i]
+    }
+    return Summary { frames: frames, average_fps: frames * 1000000 / max(total, 1), low_fps: slowest * 1000000 / max(slow_total, 1), average_us: total / frames }
+}
+
+public function append_grouped(edit out: Text, value: Int) {
+    if value >= 1000 {
+        append_grouped(edit out, value / 1000)
+        append(edit out, ",")
+        let rest = value % 1000
+        if rest < 100 {
+            append(edit out, "0")
+        }
+        if rest < 10 {
+            append(edit out, "0")
+        }
+        append(edit out, rest)
+        return
+    }
+    append(edit out, value)
+}

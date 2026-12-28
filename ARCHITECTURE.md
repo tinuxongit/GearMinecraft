@@ -1,0 +1,21 @@
+# Architecture
+
+## Run
+
+```sh
+toolchain/gear.exe build src/million.gear --fast && mv src/million.exe .
+./million.exe
+./million.exe --bench
+```
+
+GCC must be on PATH. `million.exe` reads `assets/` from its own folder, so it stays in the project root.
+
+| Area | Read |
+| --- | --- |
+| Million-block test | [docs/million.md](docs/million.md) |
+
+## Rules
+
+- Run `gear fmt --check` and `gear check` before a commit.
+- `world.gear` knows nothing about the GPU. `scene.gear` owns every GPU buffer of the world.
+- `vendor/gear_std/` is copied from Gear and never edited here.

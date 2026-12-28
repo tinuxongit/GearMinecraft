@@ -1,0 +1,240 @@
+import "binary.gear" as binary
+import "edges.gear" as edges
+import "outline.gear" as outline
+
+public struct Crossing {
+    edge: Int
+    top: Int
+    bottom: Int
+}
+
+public struct Raster {
+    edges: List[edges.Edge]
+    rows: List[Int]
+    waiting: List[Int]
+    active: List[Crossing]
+    cover: List[Int]
+    area: List[Int]
+    work: Int = 0
+}
+
+function max_work() returns Int {
+    return 16777216
+}
+
+function no_frame() returns edges.Frame {
+    return edges.Frame { fits: false, left: 0, top: 0, width: 0, height: 0 }
+}
+
+function place_edges(frame: edges.Frame, edit raster: Raster) {
+    clear(edit raster.rows)
+    clear(edit raster.cover)
+    clear(edit raster.area)
+    clear(edit raster.waiting)
+    clear(edit raster.active)
+    for i in 0..frame.height {
+        push(edit raster.rows, -1)
+    }
+    for i in 0..frame.width + 1 {
+        push(edit raster.cover, 0)
+        push(edit raster.area, 0)
+    }
+    for i in 0..raster.edges.length {
+        raster.edges[i].x0 -= frame.left * edges.one()
+        raster.edges[i].x1 -= frame.left * edges.one()
+        raster.edges[i].y0 -= frame.top * edges.one()
+        raster.edges[i].y1 -= frame.top * edges.one()
+        let row = raster.edges[i].y0 / edges.one()
+        raster.edges[i].next = raster.rows[row]
+        raster.rows[row] = i
+    }
+}
+
+function edge_x(edge: edges.Edge, y: Int) returns Int {
+    if y == edge.y1 {
+        return edge.x1
+    }
+    return edge.x0 + binary.round_div((y - edge.y0) * (edge.x1 - edge.x0), edge.y1 - edge.y0)
+}
+
+function add_piece(from: Int, to: Int, height: Int, sign: Int, edit cover: List[Int], edit area: List[Int]) {
+    let low = min(from, to)
+    let high = max(from, to)
+    let last = high / edges.one()
+    var x = low
+    var done = 0
+    for column in low / edges.one()..last + 1 {
+        var end = high
+        var covered = height
+        if column < last {
+            end = (column + 1) * edges.one()
+            covered = binary.round_div((end - low) * height, high - low)
+        }
+        let step = (covered - done) * sign
+        cover[column] += step
+        area[column] += step * (x + end - 2 * column * edges.one())
+        x = end
+        done = covered
+    }
+}
+
+function start_edges(y: Int, limit: Int, edit raster: Raster) returns Int {
+    var next = limit
+    var i = 0
+    while i < raster.waiting.length {
+        let edge = raster.waiting[i]
+        let top = raster.edges[edge].y0
+        if top <= y {
+            push(edit raster.active, Crossing { edge: edge, top: 0, bottom: 0 })
+            swap_remove(edit raster.waiting, i)
+        } else {
+            next = min(next, top)
+            i += 1
+        }
+    }
+    raster.work += raster.waiting.length
+    return next
+}
+
+function drop_finished(y: Int, limit: Int, edit raster: Raster) returns Int {
+    var next = limit
+    var kept = 0
+    for i in 0..raster.active.length {
+        let bottom = raster.edges[raster.active[i].edge].y1
+        if bottom > y {
+            raster.active[kept] = raster.active[i]
+            kept += 1
+            next = min(next, bottom)
+        }
+    }
+    raster.work += raster.active.length * 4
+    while raster.active.length > kept {
+        pop(edit raster.active)
+    }
+    return next
+}
+
+function set_bottoms(y: Int, edit raster: Raster) {
+    for i in 0..raster.active.length {
+        raster.active[i].bottom = edge_x(raster.edges[raster.active[i].edge], y)
+    }
+}
+
+function sort_active(edit raster: Raster) {
+    for i in 1..raster.active.length {
+        let moving = raster.active[i]
+        var at = i
+        while at > 0 and (raster.active[at - 1].top > moving.top or raster.active[at - 1].top == moving.top and raster.active[at - 1].bottom > moving.bottom) {
+            raster.active[at] = raster.active[at - 1]
+            at -= 1
+        }
+        raster.active[at] = moving
+        raster.work += i - at
+        if raster.work > max_work() {
+            return
+        }
+    }
+}
+
+function first_swap(active: List[Crossing], y: Int, limit: Int) returns Int {
+    var next = limit
+    for i in 1..active.length {
+        let overlap = active[i - 1].bottom - active[i].bottom
+        if overlap > 0 {
+            let gap = active[i].top - active[i - 1].top
+            next = min(next, y + max((limit - y) * gap / (gap + overlap), 1))
+        }
+    }
+    return next
+}
+
+function add_band(height: Int, edit raster: Raster) {
+    var winding = 0
+    for i in 0..raster.active.length {
+        let crossing = raster.active[i]
+        let before = winding
+        winding += raster.edges[crossing.edge].winding
+        if before == 0 {
+            add_piece(crossing.top, crossing.bottom, height, 1, edit raster.cover, edit raster.area)
+        } else if winding == 0 {
+            add_piece(crossing.top, crossing.bottom, height, -1, edit raster.cover, edit raster.area)
+        }
+        if before == 0 or winding == 0 {
+            raster.work += abs(crossing.top - crossing.bottom) / edges.one()
+            if raster.work > max_work() {
+                return
+            }
+        }
+    }
+}
+
+function sweep_row(row: Int, edit raster: Raster) returns Bool {
+    let limit = (row + 1) * edges.one()
+    var y = row * edges.one()
+    var edge = raster.rows[row]
+    while edge >= 0 {
+        push(edit raster.waiting, edge)
+        edge = raster.edges[edge].next
+    }
+    while y < limit {
+        var next = start_edges(y, limit, edit raster)
+        next = drop_finished(y, next, edit raster)
+        if raster.active.length > 0 {
+            for i in 0..raster.active.length {
+                raster.active[i].top = edge_x(raster.edges[raster.active[i].edge], y)
+            }
+            set_bottoms(next, edit raster)
+            sort_active(edit raster)
+            if raster.work > max_work() {
+                return false
+            }
+            let swap = first_swap(raster.active, y, next)
+            if swap < next {
+                next = swap
+                set_bottoms(next, edit raster)
+            }
+            add_band(next - y, edit raster)
+        }
+        if raster.work > max_work() {
+            return false
+        }
+        y = next
+    }
+    return true
+}
+
+function write_row(width: Int, edit raster: Raster, edit out: Bytes) {
+    let full = 2 * edges.one() * edges.one()
+    var covered = 0
+    for x in 0..width {
+        covered += raster.cover[x]
+        let level = binary.round_div((covered * 2 * edges.one() - raster.area[x]) * 255, full)
+        push(edit out, clamp(level, 0, 255))
+        raster.cover[x] = 0
+        raster.area[x] = 0
+    }
+    raster.cover[width] = 0
+    raster.area[width] = 0
+}
+
+public function render(source: outline.Outline, size: Int, units: Int, shift: Int, edit raster: Raster, edit out: Bytes) returns edges.Frame {
+    clear(edit out)
+    raster.work = 0
+    if not edges.trace(source, size, units, shift, edit raster.edges) {
+        return no_frame()
+    }
+    let frame = edges.measure(raster.edges)
+    if not frame.fits {
+        return frame
+    }
+    place_edges(frame, edit raster)
+    reserve(edit out, frame.width * frame.height)
+    for row in 0..frame.height {
+        if not sweep_row(row, edit raster) {
+            clear(edit out)
+            return no_frame()
+        }
+        write_row(frame.width, edit raster, edit out)
+    }
+    return frame
+}

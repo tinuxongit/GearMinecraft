@@ -1,0 +1,40 @@
+public let air = 0
+public let rock = 1
+public let loam = 2
+public let turf = 3
+public let shore = 4
+public let water = 5
+public let rime = 6
+public let bark = 7
+public let amber_leaf = 8
+public let rose_leaf = 9
+public let crystal = 10
+
+let colors = [
+    [0, 0, 0],
+    [104, 112, 138],
+    [122, 84, 78],
+    [66, 158, 138],
+    [232, 196, 158],
+    [48, 104, 178],
+    [226, 234, 248],
+    [96, 62, 58],
+    [238, 150, 62],
+    [226, 98, 124],
+    [168, 128, 250]
+]
+
+public function color(block: Int) returns [3]Int {
+    return colors[block]
+}
+
+public function hash(x: Int, y: Int, z: Int) returns Int {
+    let mask = 0xffffffff
+    let first = bit_and(x * 0x1f123bb5 + y * 0x2c1b3c6d + z * 0x297a2d39, mask)
+    let second = bit_and(bit_xor(first, shift_right(first, 16)) * 0x45d9f3b, mask)
+    return bit_xor(second, shift_right(second, 15))
+}
+
+public function shade(x: Int, y: Int, z: Int) returns Int {
+    return 236 + hash(x, y, z) % 20
+}

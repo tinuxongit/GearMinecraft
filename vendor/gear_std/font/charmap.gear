@@ -1,0 +1,149 @@
+import "binary.gear" as binary
+
+public enum Choice {
+    Ok,
+    Malformed,
+    Unsupported
+}
+
+public struct Charmap {
+    format: Int
+    start: Int
+    end: Int
+    count: Int
+    symbols: Bool
+}
+
+function rank(platform: Int, encoding: Int, format: Int) returns Int {
+    let windows = platform == 3
+    let unicode = platform == 0 and encoding != 5
+    if format == 12 and (unicode or windows and encoding == 10) {
+        return 3
+    }
+    if format == 4 and (unicode or windows and encoding == 1) {
+        return 2
+    }
+    if format == 4 and windows and encoding == 0 {
+        return 1
+    }
+    return 0
+}
+
+function count_entries(data: Bytes, start: Int, format: Int) returns Int {
+    if format == 12 {
+        return binary.u32(data, start + 12)
+    }
+    return binary.u16(data, start + 6) / 2
+}
+
+public function choose(data: Bytes, table: binary.Table, edit out: List[Charmap]) returns Choice {
+    let records = binary.u16(data, table.start + 2)
+    if table.start + 4 + records * 8 > table.end {
+        return Choice.Malformed
+    }
+    var best = 0
+    var format = 0
+    var start = 0
+    for i in 0..records {
+        let record = table.start + 4 + i * 8
+        let candidate = table.start + binary.u32(data, record + 4)
+        if candidate + 2 > table.end {
+            return Choice.Malformed
+        }
+        let candidate_format = binary.u16(data, candidate)
+        let found = rank(binary.u16(data, record), binary.u16(data, record + 2), candidate_format)
+        if found > best {
+            best = found
+            format = candidate_format
+            start = candidate
+        }
+    }
+    if best == 0 {
+        return Choice.Unsupported
+    }
+    if start + 16 > table.end {
+        return Choice.Malformed
+    }
+    var entry_size = 8
+    if format == 12 {
+        entry_size = 12
+    }
+    let count = count_entries(data, start, format)
+    if count == 0 or start + 16 + count * entry_size > table.end {
+        return Choice.Malformed
+    }
+    push(edit out, Charmap { format: format, start: start, end: table.end, count: count, symbols: best == 1 })
+    return Choice.Ok
+}
+
+function lookup_segments(data: Bytes, map: Charmap, code: Int) returns Int {
+    let ends = map.start + 14
+    let starts = ends + map.count * 2 + 2
+    let deltas = starts + map.count * 2
+    let offsets = deltas + map.count * 2
+    var low = 0
+    var high = map.count
+    while low < high {
+        let middle = (low + high) / 2
+        if binary.u16(data, ends + middle * 2) < code {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low == map.count {
+        return 0
+    }
+    let first = binary.u16(data, starts + low * 2)
+    if code < first {
+        return 0
+    }
+    let delta = binary.u16(data, deltas + low * 2)
+    let offset = binary.u16(data, offsets + low * 2)
+    if offset == 0 {
+        return (code + delta) % 65536
+    }
+    let at = offsets + low * 2 + offset + (code - first) * 2
+    if at + 2 > map.end {
+        return 0
+    }
+    let glyph = binary.u16(data, at)
+    if glyph == 0 {
+        return 0
+    }
+    return (glyph + delta) % 65536
+}
+
+function lookup_groups(data: Bytes, map: Charmap, code: Int) returns Int {
+    let groups = map.start + 16
+    var low = 0
+    var high = map.count
+    while low < high {
+        let middle = (low + high) / 2
+        let group = groups + middle * 12
+        if code < binary.u32(data, group) {
+            high = middle
+        } else if code > binary.u32(data, group + 4) {
+            low = middle + 1
+        } else {
+            return binary.u32(data, group + 8) + code - binary.u32(data, group)
+        }
+    }
+    return 0
+}
+
+public function lookup(data: Bytes, map: Charmap, code: Int) returns Int {
+    if code < 0 {
+        return 0
+    }
+    if map.format == 12 {
+        return lookup_groups(data, map, code)
+    }
+    if code > 65535 {
+        return 0
+    }
+    if map.symbols and code < 256 {
+        return lookup_segments(data, map, 61440 + code)
+    }
+    return lookup_segments(data, map, code)
+}

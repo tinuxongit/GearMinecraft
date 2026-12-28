@@ -1,0 +1,169 @@
+import "binary.gear" as binary
+import "charmap.gear" as charmap
+import "kerning.gear" as kerning
+
+public enum Container {
+    TrueType,
+    Other,
+    Unknown
+}
+
+public struct Face {
+    data: Bytes
+    units: Int = 0
+    glyphs: Int = 0
+    ascent: Int = 0
+    descent: Int = 0
+    line_gap: Int = 0
+    metrics: Int = 0
+    metrics_start: Int = 0
+    metrics_end: Int = 0
+    long_offsets: Bool = false
+    offsets_start: Int = 0
+    outlines_start: Int = 0
+    outlines_end: Int = 0
+    charmaps: List[charmap.Charmap]
+    kerning: List[kerning.Pairs]
+}
+
+function directory_end(data: Bytes) returns Int {
+    return 12 + binary.u16(data, 4) * 16
+}
+
+function find_table(data: Bytes, tag: String) returns binary.Table {
+    for i in 0..binary.u16(data, 4) {
+        let entry = 12 + i * 16
+        if binary.has_tag(data, entry, tag) {
+            let start = binary.u32(data, entry + 8)
+            return binary.Table { start: start, end: start + binary.u32(data, entry + 12) }
+        }
+    }
+    return binary.Table { start: 0, end: 0 }
+}
+
+function holds(data: Bytes, table: binary.Table, size: Int) returns Bool {
+    return table.end <= data.length and table.end - table.start >= size
+}
+
+public function container(data: Bytes) returns Container {
+    if data.length < 4 {
+        return Container.Unknown
+    }
+    if binary.u32(data, 0) == 65536 or binary.has_tag(data, 0, "true") {
+        return Container.TrueType
+    }
+    if binary.has_tag(data, 0, "OTTO") or binary.has_tag(data, 0, "ttcf") {
+        return Container.Other
+    }
+    if binary.has_tag(data, 0, "wOFF") or binary.has_tag(data, 0, "wOF2") {
+        return Container.Other
+    }
+    return Container.Unknown
+}
+
+public function has_directory(data: Bytes) returns Bool {
+    return data.length >= 12 and directory_end(data) <= data.length
+}
+
+public function has_required_tables(data: Bytes) returns Bool {
+    let tags = ["head", "maxp", "hhea", "hmtx", "loca", "cmap", "glyf"]
+    for i in 0..tags.length {
+        if find_table(data, tags[i]).end == 0 {
+            return false
+        }
+    }
+    return true
+}
+
+public function read_headers(edit face: Face) returns Bool {
+    let head = find_table(face.data, "head")
+    let maxp = find_table(face.data, "maxp")
+    let hhea = find_table(face.data, "hhea")
+    if not holds(face.data, head, 54) or not holds(face.data, maxp, 6) or not holds(face.data, hhea, 36) {
+        return false
+    }
+    let offset_format = binary.u16(face.data, head.start + 50)
+    face.units = binary.u16(face.data, head.start + 18)
+    face.long_offsets = offset_format == 1
+    face.glyphs = binary.u16(face.data, maxp.start + 4)
+    face.ascent = binary.i16(face.data, hhea.start + 4)
+    face.descent = binary.i16(face.data, hhea.start + 6)
+    face.line_gap = binary.i16(face.data, hhea.start + 8)
+    face.metrics = binary.u16(face.data, hhea.start + 34)
+    return face.units >= 16 and face.units <= 16384 and offset_format <= 1 and face.glyphs > 0 and face.metrics > 0
+}
+
+public function read_glyph_tables(edit face: Face) returns Bool {
+    let hmtx = find_table(face.data, "hmtx")
+    let loca = find_table(face.data, "loca")
+    let glyf = find_table(face.data, "glyf")
+    var offset_size = 2
+    if face.long_offsets {
+        offset_size = 4
+    }
+    if not holds(face.data, hmtx, face.metrics * 4) or not holds(face.data, glyf, 0) {
+        return false
+    }
+    if not holds(face.data, loca, (face.glyphs + 1) * offset_size) {
+        return false
+    }
+    face.metrics_start = hmtx.start
+    face.metrics_end = hmtx.end
+    face.offsets_start = loca.start
+    face.outlines_start = glyf.start
+    face.outlines_end = glyf.end
+    return true
+}
+
+public function read_charmap(edit face: Face) returns charmap.Choice {
+    let cmap = find_table(face.data, "cmap")
+    clear(edit face.charmaps)
+    if not holds(face.data, cmap, 4) {
+        return charmap.Choice.Malformed
+    }
+    return charmap.choose(face.data, cmap, edit face.charmaps)
+}
+
+public function read_kerning(edit face: Face) {
+    let kern = find_table(face.data, "kern")
+    clear(edit face.kerning)
+    if holds(face.data, kern, 4) {
+        kerning.read(face.data, kern, edit face.kerning)
+    }
+}
+
+public function glyph_of(face: Face, code: Int) returns Int {
+    let glyph = charmap.lookup(face.data, face.charmaps[0], code)
+    if glyph >= face.glyphs {
+        return 0
+    }
+    return glyph
+}
+
+public function kerning_of(face: Face, left: Int, right: Int) returns Int {
+    return kerning.lookup(face.data, face.kerning, left, right)
+}
+
+public function advance_of(face: Face, glyph: Int) returns Int {
+    return binary.u16(face.data, face.metrics_start + min(glyph, face.metrics - 1) * 4)
+}
+
+public function bearing_of(face: Face, glyph: Int) returns Int {
+    var at = face.metrics_start + glyph * 4 + 2
+    if glyph >= face.metrics {
+        at = face.metrics_start + face.metrics * 4 + (glyph - face.metrics) * 2
+    }
+    if at + 2 > face.metrics_end {
+        return 0
+    }
+    return binary.i16(face.data, at)
+}
+
+public function outline_of(face: Face, glyph: Int) returns binary.Table {
+    if face.long_offsets {
+        let at = face.offsets_start + glyph * 4
+        return binary.Table { start: face.outlines_start + binary.u32(face.data, at), end: face.outlines_start + binary.u32(face.data, at + 4) }
+    }
+    let at = face.offsets_start + glyph * 2
+    return binary.Table { start: face.outlines_start + binary.u16(face.data, at) * 2, end: face.outlines_start + binary.u16(face.data, at + 2) * 2 }
+}

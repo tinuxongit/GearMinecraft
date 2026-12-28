@@ -1,0 +1,27 @@
+function push_number(edit out: Bytes, value: Int, bytes: Int) {
+    for i in 0..bytes {
+        push(edit out, bit_and(shift_right(value, i * 8), 255))
+    }
+}
+
+public function save(path: String, pixels: List[Int], width: Int, height: Int) returns IoStatus {
+    var out = Bytes()
+    reserve(edit out, 54 + pixels.length * 4)
+    push(edit out, 'B')
+    push(edit out, 'M')
+    push_number(edit out, 54 + pixels.length * 4, 4)
+    push_number(edit out, 0, 4)
+    push_number(edit out, 54, 4)
+    push_number(edit out, 40, 4)
+    push_number(edit out, width, 4)
+    push_number(edit out, -height, 4)
+    push_number(edit out, 1, 2)
+    push_number(edit out, 32, 2)
+    for i in 0..24 {
+        push(edit out, 0)
+    }
+    for pixel in pixels {
+        push_number(edit out, pixel, 4)
+    }
+    return write_bytes(path, out)
+}

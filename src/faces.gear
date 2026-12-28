@@ -1,0 +1,64 @@
+public struct Cell {
+    x: Int
+    y: Int
+    z: Int
+}
+
+public struct Face {
+    normal: Cell
+    across: Cell
+    up: Cell
+    origin: Cell
+}
+
+let east = Cell { x: 1, y: 0, z: 0 }
+let west = Cell { x: -1, y: 0, z: 0 }
+let above = Cell { x: 0, y: 1, z: 0 }
+let below = Cell { x: 0, y: -1, z: 0 }
+let south = Cell { x: 0, y: 0, z: 1 }
+let north = Cell { x: 0, y: 0, z: -1 }
+
+let sides = [
+    Face { normal: above, across: east, up: north, origin: Cell { x: 0, y: 1, z: 1 } },
+    Face { normal: below, across: east, up: south, origin: Cell { x: 0, y: 0, z: 0 } },
+    Face { normal: south, across: east, up: above, origin: Cell { x: 0, y: 0, z: 1 } },
+    Face { normal: north, across: west, up: above, origin: Cell { x: 1, y: 0, z: 0 } },
+    Face { normal: east, across: north, up: above, origin: Cell { x: 1, y: 0, z: 1 } },
+    Face { normal: west, across: south, up: above, origin: Cell { x: 0, y: 0, z: 0 } }
+]
+
+let rights = [0, 1, 1, 0]
+let tops = [0, 0, 1, 1]
+
+public let count = 6
+
+public function face(index: Int) returns Face {
+    return sides[index]
+}
+
+public function right(corner: Int) returns Int {
+    return rights[corner]
+}
+
+public function top(corner: Int) returns Int {
+    return tops[corner]
+}
+
+public function corner_at(shape: Face, corner: Int) returns Cell {
+    let r = rights[corner]
+    let t = tops[corner]
+    return Cell { x: shape.origin.x + shape.across.x * r + shape.up.x * t, y: shape.origin.y + shape.across.y * r + shape.up.y * t, z: shape.origin.z + shape.across.z * r + shape.up.z * t }
+}
+
+public function push_quad(edit indices: List[Int], base: Int, flipped: Bool) {
+    var turn = 0
+    if flipped {
+        turn = 1
+    }
+    push(edit indices, base + turn)
+    push(edit indices, base + 1 + turn)
+    push(edit indices, base + 2 + turn)
+    push(edit indices, base + turn)
+    push(edit indices, base + 2 + turn)
+    push(edit indices, base + (3 + turn) % 4)
+}

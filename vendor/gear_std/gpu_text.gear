@@ -1,0 +1,113 @@
+import "font.gear" as font
+import "font/binary.gear" as binary
+import "font/edges.gear" as edges
+
+public struct Slot {
+    x: Int
+    y: Int
+    left: Int
+    top: Int
+    width: Int
+    height: Int
+}
+
+public struct Atlas {
+    texture: GpuTexture
+    index: Map[Int, Int]
+    slots: List[Slot]
+    glyph: font.Glyph
+    side: Int = 0
+    next_x: Int = 0
+    next_y: Int = 0
+    row: Int = 0
+}
+
+public function open(gpu: Gpu, side: Int, edit atlas: Atlas) returns GpuStatus {
+    clear(edit atlas.index)
+    clear(edit atlas.slots)
+    atlas.side = side
+    atlas.next_x = 0
+    atlas.next_y = 0
+    atlas.row = 0
+    let nothing = Bytes()
+    return gpu_create_texture(gpu, side, side, 1, nothing, GpuFilter.Nearest, GpuWrap.Clamp, edit atlas.texture)
+}
+
+function store_glyph(edit atlas: Atlas) returns GpuStatus {
+    let width = atlas.glyph.width
+    let height = atlas.glyph.height
+    if atlas.next_x + width > atlas.side {
+        atlas.next_x = 0
+        atlas.next_y += atlas.row
+        atlas.row = 0
+    }
+    let x = atlas.next_x
+    let y = atlas.next_y
+    if width > atlas.side or y + height > atlas.side {
+        return GpuStatus.InvalidSize
+    }
+    if width > 0 and height > 0 {
+        let sent = gpu_update_coverage(edit atlas.texture, 0, x, y, width, height, atlas.glyph.coverage)
+        if sent != GpuStatus.Ok {
+            return sent
+        }
+    }
+    push(edit atlas.slots, Slot { x: x, y: y, left: atlas.glyph.left, top: atlas.glyph.top, width: width, height: height })
+    atlas.next_x += width
+    atlas.row = max(atlas.row, height)
+    return GpuStatus.Ok
+}
+
+function find_slot(edit atlas: Atlas, edit source: font.Font, glyph: Int, size: Int) returns Int {
+    let key = glyph * (font.max_size() + 1) + size
+    let known = map_get_or(atlas.index, key, -1)
+    if known >= 0 {
+        return known
+    }
+    let drawn = font.render_glyph(edit source, glyph, size, edit atlas.glyph)
+    if store_glyph(edit atlas) != GpuStatus.Ok {
+        return -1
+    }
+    let slot = atlas.slots.length - 1
+    map_set(edit atlas.index, key, slot)
+    return slot
+}
+
+function push_sprite(edit sprites: List[Float], slot: Slot, x: Int, y: Int, color: Int) {
+    push(edit sprites, to_float(x + slot.left))
+    push(edit sprites, to_float(y + slot.top))
+    push(edit sprites, to_float(slot.width))
+    push(edit sprites, to_float(slot.height))
+    push(edit sprites, to_float(slot.x))
+    push(edit sprites, to_float(slot.y))
+    push(edit sprites, to_float(slot.width))
+    push(edit sprites, to_float(slot.height))
+    push(edit sprites, 0.0)
+    push(edit sprites, to_float(bit_and(shift_right(color, 16), 255)) / 255.0)
+    push(edit sprites, to_float(bit_and(shift_right(color, 8), 255)) / 255.0)
+    push(edit sprites, to_float(bit_and(color, 255)) / 255.0)
+    push(edit sprites, 1.0)
+}
+
+public function add_text(edit atlas: Atlas, edit source: font.Font, text: Text, pen: font.Pen, edit sprites: List[Float]) returns GpuStatus {
+    if font.usable(source, pen.size) != font.FontStatus.Ok {
+        return GpuStatus.InvalidSize
+    }
+    var at = 0
+    var offset = 0
+    var previous = -1
+    while at < text.length {
+        let step = font.next_glyph(source, text, at, offset, previous, pen.size)
+        let slot = find_slot(edit atlas, edit source, step.glyph, pen.size)
+        if slot < 0 {
+            return GpuStatus.InvalidSize
+        }
+        if atlas.slots[slot].width > 0 {
+            push_sprite(edit sprites, atlas.slots[slot], pen.x + binary.round_div(step.x, edges.one()), pen.y, pen.color)
+        }
+        offset = step.next
+        previous = step.glyph
+        at += step.length
+    }
+    return GpuStatus.Ok
+}

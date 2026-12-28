@@ -1,0 +1,184 @@
+import "binary.gear" as binary
+import "outline.gear" as outline
+
+public struct Frame {
+    fits: Bool
+    left: Int
+    top: Int
+    width: Int
+    height: Int
+}
+
+public struct Edge {
+    x0: Int
+    y0: Int
+    x1: Int
+    y1: Int
+    winding: Int
+    next: Int
+}
+
+struct Spot {
+    x: Int
+    y: Int
+}
+
+struct Placement {
+    scale: Int
+    divisor: Int
+    origin: Int
+    shift: Int
+}
+
+public function one() returns Int {
+    return 1024
+}
+
+function max_edges() returns Int {
+    return 262144
+}
+
+function max_curve_steps() returns Int {
+    return 96
+}
+
+function max_reach() returns Int {
+    return 33554432
+}
+
+function max_side() returns Int {
+    return 8192
+}
+
+function max_pixels() returns Int {
+    return 4194304
+}
+
+function add_line(from: Spot, to: Spot, edit edges: List[Edge]) {
+    if from.y < to.y {
+        push(edit edges, Edge { x0: from.x, y0: from.y, x1: to.x, y1: to.y, winding: 1, next: -1 })
+    } else if from.y > to.y {
+        push(edit edges, Edge { x0: to.x, y0: to.y, x1: from.x, y1: from.y, winding: -1, next: -1 })
+    }
+}
+
+function curve_steps(from: Spot, control: Spot, to: Spot) returns Int {
+    let bend = max(abs(from.x - 2 * control.x + to.x), abs(from.y - 2 * control.y + to.y))
+    var steps = 1
+    while steps < max_curve_steps() and steps * steps * 64 < bend {
+        steps += 1
+    }
+    return steps
+}
+
+function add_curve(from: Spot, control: Spot, to: Spot, edit edges: List[Edge]) {
+    let steps = curve_steps(from, control, to)
+    var last = from
+    for i in 1..steps + 1 {
+        let start = (steps - i) * (steps - i)
+        let middle = 2 * i * (steps - i)
+        let end = i * i
+        let x = binary.round_div(from.x * start + control.x * middle + to.x * end, steps * steps)
+        let y = binary.round_div(from.y * start + control.y * middle + to.y * end, steps * steps)
+        let next = Spot { x: x, y: y }
+        add_line(last, next, edit edges)
+        last = next
+    }
+}
+
+function between(a: Spot, b: Spot) returns Spot {
+    return Spot { x: binary.floor_div(a.x + b.x, 2), y: binary.floor_div(a.y + b.y, 2) }
+}
+
+function project(point: outline.Point, by: Placement) returns Spot {
+    let x = binary.round_div((point.x + by.origin) * by.scale, by.divisor) + by.shift
+    return Spot { x: x, y: binary.round_div(-point.y * by.scale, by.divisor) }
+}
+
+function in_reach(spot: Spot) returns Bool {
+    return abs(spot.x) <= max_reach() and abs(spot.y) <= max_reach()
+}
+
+function add_contour(points: List[outline.Point], first: Int, end: Int, by: Placement, edit edges: List[Edge]) returns Bool {
+    let head = project(points[first], by)
+    let tail = project(points[end - 1], by)
+    if not in_reach(head) or not in_reach(tail) {
+        return false
+    }
+    var start = head
+    var curved = false
+    if not points[first].on {
+        curved = true
+        start = tail
+        if not points[end - 1].on {
+            start = between(head, tail)
+        }
+    }
+    var last = start
+    var control = head
+    for i in first + 1..end {
+        let spot = project(points[i], by)
+        if not in_reach(spot) or edges.length > max_edges() {
+            return false
+        }
+        if not points[i].on {
+            if curved {
+                let middle = between(control, spot)
+                add_curve(last, control, middle, edit edges)
+                last = middle
+            }
+            control = spot
+        } else {
+            if curved {
+                add_curve(last, control, spot, edit edges)
+            } else {
+                add_line(last, spot, edit edges)
+            }
+            last = spot
+        }
+        curved = not points[i].on
+    }
+    if curved {
+        add_curve(last, control, start, edit edges)
+    } else {
+        add_line(last, start, edit edges)
+    }
+    return true
+}
+
+public function trace(source: outline.Outline, size: Int, units: Int, shift: Int, edit edges: List[Edge]) returns Bool {
+    let step = outline.units_per_step()
+    let by = Placement { scale: size * one(), divisor: units * step, origin: source.origin * step, shift: shift }
+    clear(edit edges)
+    var first = 0
+    for i in 0..source.ends.length {
+        let end = source.ends[i]
+        if end - first > 1 and not add_contour(source.points, first, end, by, edit edges) {
+            return false
+        }
+        first = end
+    }
+    return true
+}
+
+public function measure(edges: List[Edge]) returns Frame {
+    if edges.length == 0 {
+        return Frame { fits: true, left: 0, top: 0, width: 0, height: 0 }
+    }
+    var left = max_reach()
+    var right = -left
+    var top = left
+    var bottom = right
+    for i in 0..edges.length {
+        left = min(left, min(edges[i].x0, edges[i].x1))
+        right = max(right, max(edges[i].x0, edges[i].x1))
+        top = min(top, edges[i].y0)
+        bottom = max(bottom, edges[i].y1)
+    }
+    left = binary.floor_div(left, one())
+    top = binary.floor_div(top, one())
+    let width = binary.floor_div(right + one() - 1, one()) - left
+    let height = binary.floor_div(bottom + one() - 1, one()) - top
+    let fits = width <= max_side() and height <= max_side() and width * height <= max_pixels()
+    return Frame { fits: fits, left: left, top: top, width: width, height: height }
+}

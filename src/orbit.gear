@@ -1,0 +1,76 @@
+import "world.gear" as world
+
+public struct Orbit {
+    angle: Float
+    aspect: Float
+}
+
+struct Axis {
+    x: Float
+    y: Float
+    z: Float
+}
+
+let tilt = -0.66
+let distance = 345.0
+let zoom = 1.45
+let near = 1.0
+let far = 800.0
+let middle_y = 6.0
+
+public function place(x: Float, y: Float, z: Float) returns [16]Float {
+    return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0]
+}
+
+function right(orbit: Orbit) returns Axis {
+    return Axis { x: cos(orbit.angle), y: 0.0, z: sin(orbit.angle) }
+}
+
+function ahead(orbit: Orbit) returns Axis {
+    return Axis { x: sin(orbit.angle) * cos(tilt), y: sin(tilt), z: -cos(orbit.angle) * cos(tilt) }
+}
+
+function up(orbit: Orbit) returns Axis {
+    return Axis { x: -sin(orbit.angle) * sin(tilt), y: cos(tilt), z: cos(orbit.angle) * sin(tilt) }
+}
+
+function eye(orbit: Orbit) returns Axis {
+    let f = ahead(orbit)
+    let middle = to_float(world.side) / 2.0
+    return Axis { x: middle - f.x * distance, y: middle_y - f.y * distance, z: middle - f.z * distance }
+}
+
+function dot(a: Axis, b: Axis) returns Float {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+public function view(orbit: Orbit) returns [16]Float {
+    let r = right(orbit)
+    let u = up(orbit)
+    let f = ahead(orbit)
+    let e = eye(orbit)
+    return [r.x, u.x, -f.x, 0.0, r.y, u.y, -f.y, 0.0, r.z, u.z, -f.z, 0.0, -dot(r, e), -dot(u, e), dot(f, e), 1.0]
+}
+
+public function projection(orbit: Orbit) returns [16]Float {
+    let depth = far / (near - far)
+    return [zoom / orbit.aspect, 0.0, 0.0, 0.0, 0.0, zoom, 0.0, 0.0, 0.0, 0.0, depth, -1.0, 0.0, 0.0, near * depth, 0.0]
+}
+
+public function sees_everything(orbit: Orbit, highest: Int) returns Bool {
+    let r = right(orbit)
+    let u = up(orbit)
+    let f = ahead(orbit)
+    let e = eye(orbit)
+    for corner in 0..8 {
+        let x = to_float(corner % 2 * world.side) - e.x
+        let y = to_float(corner / 2 % 2 * highest) - e.y
+        let z = to_float(corner / 4 * world.side) - e.z
+        let offset = Axis { x: x, y: y, z: z }
+        let depth = dot(offset, f)
+        if depth < near or depth > far or abs(dot(offset, r)) * zoom / orbit.aspect > depth or abs(dot(offset, u)) * zoom > depth {
+            return false
+        }
+    }
+    return true
+}
