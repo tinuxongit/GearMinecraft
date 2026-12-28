@@ -4,74 +4,84 @@ const DIRECTIONS = 6;
 const HEAD_WORDS = 6 + DIRECTIONS;
 
 function createReader(wordsPerItem) {
-    let pending = new Uint8Array(1 << 20);
-    let length = 0;
-    let paletteDone = false;
+    let target = null;
+    let filled = 0;
+    let onFull = null;
 
-    const readWords = (at, count) => new Uint32Array(pending.slice(at, at + count * 4).buffer);
-
-    const consume = (bytes) => {
-        pending.copyWithin(0, bytes, length);
-        length -= bytes;
+    const expect = (bytes, next) => {
+        target = new Uint8Array(bytes);
+        filled = 0;
+        onFull = next;
     };
+
+    const readWords = () => new Uint32Array(target.buffer);
 
     const takePalette = () => {
-        if (length < 4) {
-            return false;
-        }
-        const bytes = 4 + readWords(0, 1)[0] * 4;
-        if (length < bytes) {
-            return false;
-        }
-        const palette = pending.slice(4, bytes);
-        consume(bytes);
-        paletteDone = true;
-        postMessage({ palette });
-        return true;
+        postMessage({ palette: target });
+        expect(HEAD_WORDS * 4, takeHead);
     };
 
-    const takeChunk = () => {
-        if (length < HEAD_WORDS * 4) {
-            return false;
-        }
-        const [left, front, right, back, solid, water, ...counts] = readWords(0, HEAD_WORDS);
+    const takeHead = () => {
+        const [left, front, right, back, solid, water, ...counts] = readWords();
         const items = counts.reduce((sum, count) => sum + count, 0);
-        const bytes = (HEAD_WORDS + items * wordsPerItem) * 4;
-        if (length < bytes) {
-            return false;
+        const send = () => {
+            const data = target;
+            expect(HEAD_WORDS * 4, takeHead);
+            postMessage({ chunk: { left, front, right, back, solid, water, counts, data } }, [data.buffer]);
+        };
+        expect(items * wordsPerItem * 4, send);
+        if (items === 0) {
+            send();
         }
-        const data = pending.slice(HEAD_WORDS * 4, bytes);
-        consume(bytes);
-        postMessage({ chunk: { left, front, right, back, solid, water, counts, data } }, [data.buffer]);
-        return true;
     };
+
+    expect(4, () => expect(readWords()[0] * 4, takePalette));
 
     return {
         add(bytes) {
-            if (length + bytes.length > pending.length) {
-                const grown = new Uint8Array(Math.max(pending.length * 2, length + bytes.length));
-                grown.set(pending.subarray(0, length));
-                pending = grown;
-            }
-            pending.set(bytes, length);
-            length += bytes.length;
-            let found = true;
-            while (found) {
-                found = paletteDone ? takeChunk() : takePalette();
+            let read = 0;
+            while (read < bytes.length) {
+                const part = bytes.subarray(read, read + target.length - filled);
+                target.set(part, filled);
+                filled += part.length;
+                read += part.length;
+                if (filled === target.length) {
+                    onFull();
+                }
             }
         },
         finish() {
-            if (length > 0 || !paletteDone) {
+            if (filled > 0 || onFull !== takeHead) {
                 throw new Error("world data is incomplete");
             }
         },
     };
 }
 
-addEventListener("message", async ({ data: { module, mode, input, args } }) => {
+function createInput({ model, chunks, taken, index, count }) {
+    let next = index;
+    let started = false;
+    const take = () => {
+        if (taken) {
+            return Atomics.add(taken, 0, 1);
+        }
+        next += count;
+        return next - count;
+    };
+    return () => {
+        if (!started && model !== null) {
+            started = true;
+            return `${model}\nend\n`;
+        }
+        const chunk = take();
+        return chunk < chunks ? `${chunk}\n` : "";
+    };
+}
+
+addEventListener("message", async ({ data: { module, mode, args, work } }) => {
     try {
         const reader = createReader(mode === "surface" ? 2 : 1);
-        await runModule(module, args, input, reader.add);
+        await runModule(module, args, createInput(work), reader.add);
         reader.finish();
         postMessage({ done: true });
     } catch (error) {

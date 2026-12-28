@@ -9,6 +9,13 @@ function covers(land: volume.Volume, x: Int, y: Int, z: Int) returns Int {
     return 1
 }
 
+public function darkness(beside: Int, over: Int, beyond: Int) returns Int {
+    if beside + over == 2 {
+        return 3
+    }
+    return beside + over + beyond
+}
+
 public function level(land: volume.Volume, outside: faces.Cell, shape: faces.Face, corner: Int) returns Int {
     let r = faces.right(corner) * 2 - 1
     let t = faces.top(corner) * 2 - 1
@@ -16,8 +23,5 @@ public function level(land: volume.Volume, outside: faces.Cell, shape: faces.Fac
     let b = shape.up
     let beside = covers(land, outside.x + a.x * r, outside.y + a.y * r, outside.z + a.z * r)
     let over = covers(land, outside.x + b.x * t, outside.y + b.y * t, outside.z + b.z * t)
-    if beside + over == 2 {
-        return 3
-    }
-    return beside + over + covers(land, outside.x + a.x * r + b.x * t, outside.y + a.y * r + b.y * t, outside.z + a.z * r + b.z * t)
+    return darkness(beside, over, covers(land, outside.x + a.x * r + b.x * t, outside.y + a.y * r + b.y * t, outside.z + a.z * r + b.z * t))
 }

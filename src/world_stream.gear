@@ -1,10 +1,10 @@
-import "faces.gear" as faces
 import "occlusion.gear" as occlusion
 import "palette.gear" as palette
 import "volume.gear" as volume
 
 public let chunk = 64
 public let border = 1
+let directions = 6
 
 public struct Part {
     data: Bytes
@@ -33,7 +33,7 @@ public function push_word(edit out: Bytes, value: Int) {
 }
 
 function pack(piece: Piece, x: Int, y: Int, z: Int, block: Int) returns Int {
-    return x - piece.left + (z - piece.front) * 64 + y * 4096 + block * 4194304
+    return x - piece.left + shift_left(z - piece.front, 6) + shift_left(y, 12) + shift_left(block, 22)
 }
 
 public function open(edit piece: Piece, side: Int, chunk_x: Int, chunk_z: Int) {
@@ -41,7 +41,7 @@ public function open(edit piece: Piece, side: Int, chunk_x: Int, chunk_z: Int) {
     piece.front = chunk_z * chunk
     piece.right = min(piece.left + chunk, side)
     piece.back = min(piece.front + chunk, side)
-    while piece.parts.length < faces.count {
+    while piece.parts.length < directions {
         push(edit piece.parts, Part {})
     }
     for edit part in edit piece.parts {
@@ -67,35 +67,74 @@ public function order(side: Int, edit spots: List[Spot]) {
     sort(edit spots, is_nearer)
 }
 
-function add_faces(edit piece: Piece, land: volume.Volume, x: Int, y: Int, z: Int, block: Int) {
-    for i in 0..faces.count {
-        let shape = faces.face(i)
-        let outside = faces.Cell { x: x + shape.normal.x, y: y + shape.normal.y, z: z + shape.normal.z }
-        if outside.y >= 0 and volume.block_at(land, outside.x, outside.y, outside.z) == palette.air {
-            var corners = 0
-            for corner in 0..4 {
-                corners += shift_left(occlusion.level(land, outside, shape, corner), corner * 2)
+function covers(cells: Bytes, at: Int) returns Int {
+    if cells[at] == palette.air {
+        return 0
+    }
+    return 1
+}
+
+function add_face(edit part: Part, cells: Bytes, outside: Int, across: Int, up: Int, word: Int) {
+    let left = covers(cells, outside - across)
+    let right = covers(cells, outside + across)
+    let below = covers(cells, outside - up)
+    let above = covers(cells, outside + up)
+    let first = occlusion.darkness(left, below, covers(cells, outside - across - up))
+    let second = occlusion.darkness(right, below, covers(cells, outside + across - up))
+    let third = occlusion.darkness(right, above, covers(cells, outside + across + up))
+    let fourth = occlusion.darkness(left, above, covers(cells, outside - across + up))
+    push_word(edit part.data, word)
+    push(edit part.data, first + second * 4 + third * 16 + fourth * 64)
+    push(edit part.data, 0)
+    push(edit part.data, 0)
+    push(edit part.data, 0)
+    part.count += 1
+}
+
+function add_column(edit piece: Piece, land: volume.Volume, x: Int, z: Int, from: Int, to: Int) {
+    let base = volume.floor_of(land, volume.column_at(land, x, z))
+    let east = land.stride
+    let south = land.row
+    for y in from..to {
+        let at = base + y
+        let block = land.cells[at]
+        if block != palette.air {
+            let word = pack(piece, x, y, z, block)
+            if land.cells[at + 1] == palette.air {
+                add_face(edit piece.parts[0], land.cells, at + 1, east, -south, word)
             }
-            push_word(edit piece.parts[i].data, pack(piece, x, y, z, block))
-            push_word(edit piece.parts[i].data, corners)
-            piece.parts[i].count += 1
+            if land.cells[at - 1] == palette.air and y > 0 {
+                add_face(edit piece.parts[1], land.cells, at - 1, east, south, word)
+            }
+            if land.cells[at + south] == palette.air {
+                add_face(edit piece.parts[2], land.cells, at + south, east, 1, word)
+            }
+            if land.cells[at - south] == palette.air {
+                add_face(edit piece.parts[3], land.cells, at - south, -east, 1, word)
+            }
+            if land.cells[at + east] == palette.air {
+                add_face(edit piece.parts[4], land.cells, at + east, -south, 1, word)
+            }
+            if land.cells[at - east] == palette.air {
+                add_face(edit piece.parts[5], land.cells, at - east, south, 1, word)
+            }
         }
     }
 }
 
-public function add_surface(edit piece: Piece, land: volume.Volume) {
+public function area_of(piece: Piece) returns volume.Area {
+    return volume.Area { left: piece.left, front: piece.front, right: piece.right, back: piece.back }
+}
+
+public function add_surface(edit piece: Piece, edit land: volume.Volume) {
+    volume.show_core(edit land, area_of(piece))
     for z in piece.front..piece.back {
         for x in piece.left..piece.right {
             let column = volume.column_at(land, x, z)
-            let hidden = volume.hidden_span(land, x, z)
-            for y in land.lows[column]..land.tops[column] + 1 {
-                if y < hidden.from or y >= hidden.to {
-                    let block = volume.block_at(land, x, y, z)
-                    if block != palette.air {
-                        add_faces(edit piece, land, x, y, z, block)
-                    }
-                }
-            }
+            let hidden = volume.hidden_span(land, column)
+            let end = land.tops[column] + 1
+            add_column(edit piece, land, x, z, land.lows[column], min(hidden.from, end))
+            add_column(edit piece, land, x, z, max(land.lows[column], hidden.to), end)
         }
     }
 }
@@ -105,8 +144,12 @@ public function add_cubes(edit piece: Piece, land: volume.Volume) {
     for z in piece.front..piece.back {
         for x in piece.left..piece.right {
             let column = volume.column_at(land, x, z)
+            let base = volume.floor_of(land, column)
             for y in land.lows[column]..land.tops[column] + 1 {
-                let block = volume.block_at(land, x, y, z)
+                var block = land.cells[base + y]
+                if y >= land.core_from[column] and y < land.core_to[column] {
+                    block = land.core
+                }
                 if block != palette.air {
                     push_word(edit piece.parts[0].data, pack(piece, x, y, z, block))
                     piece.parts[0].count += 1

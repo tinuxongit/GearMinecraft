@@ -9,13 +9,7 @@ enum Shape {
     Cubes
 }
 
-struct Share {
-    shape: Shape
-    index: Int
-    count: Int
-}
-
-function read_number(text: String, low: Int, high: Int) returns Option[Int] {
+function read_number(text: Text, low: Int, high: Int) returns Option[Int] {
     if text.length == 0 or text.length > 6 {
         return Option.None
     }
@@ -33,31 +27,33 @@ function read_number(text: String, low: Int, high: Int) returns Option[Int] {
     return Option.Some(value)
 }
 
-function read_share() returns Option[Share] {
-    if arg_count() < 5 {
+function read_shape() returns Option[Shape] {
+    if arg_count() < 3 {
         return Option.None
     }
-    var shape = Shape.Surface
     if arg(1) == "cubes" {
-        shape = Shape.Cubes
-    } else {
-        if arg(1) != "surface" {
-            return Option.None
-        }
+        return Option.Some(Shape.Cubes)
     }
-    let count = try read_number(arg(3), 1, 64)
-    let index = try read_number(arg(2), 0, count - 1)
-    return Option.Some(Share { shape: shape, index: index, count: count })
+    if arg(1) == "surface" {
+        return Option.Some(Shape.Surface)
+    }
+    return Option.None
+}
+
+function read_argument(index: Int, low: Int, high: Int) returns Option[Int] {
+    var text = Text()
+    append(edit text, arg(index))
+    return read_number(text, low, high)
 }
 
 function read_plan() returns Option[island.Plan] {
-    if arg_count() != 9 {
+    if arg_count() != 7 {
         return Option.None
     }
-    let side = try read_number(arg(5), 64, 4096)
-    let height = try read_number(arg(6), 32, 1023)
-    let depth = try read_number(arg(7), 0, height - 24)
-    let relief = try read_number(arg(8), 50, 400)
+    let side = try read_argument(3, 64, 4096)
+    let height = try read_argument(4, 32, 1023)
+    let depth = try read_argument(5, 0, height - 24)
+    let relief = try read_argument(6, 50, 400)
     return Option.Some(island.Plan { side: side, height: height, depth: depth, relief: to_float(relief) / 100.0 })
 }
 
@@ -102,42 +98,64 @@ function send_piece(piece: world_stream.Piece, land: volume.Volume) {
 }
 
 function send_blocks(edit piece: world_stream.Piece, edit land: volume.Volume, shape: Shape) {
-    volume.count_blocks(edit land, piece.left, piece.front, piece.right, piece.back)
+    volume.count_blocks(edit land, world_stream.area_of(piece))
     if shape == Shape.Cubes {
         world_stream.add_cubes(edit piece, land)
     } else {
-        world_stream.add_surface(edit piece, land)
+        world_stream.add_surface(edit piece, edit land)
     }
     send_piece(piece, land)
-}
-
-function finish() {
     if flush_stdout() != IoStatus.Ok {
         set_exit_code(1)
     }
 }
 
-function send_island(share: Share, plan: island.Plan) {
+function next_chunk(count: Int) returns Option[Int] {
+    var line = Text()
+    if read_stdin_line(16, edit line) != IoStatus.Ok or line.length < 2 {
+        return Option.None
+    }
+    var digits = Text()
+    slice_into(line, 0, line.length - 1, edit digits)
+    return read_number(digits, 0, count - 1)
+}
+
+function send_island(shape: Shape, plan: island.Plan) {
     var land = volume.Volume {}
     var piece = world_stream.Piece {}
     var spots = List[world_stream.Spot]()
     world_stream.order(plan.side, edit spots)
     let border = world_stream.border
     send_palette()
-    for i in 0..spots.length {
-        if i % share.count == share.index {
-            world_stream.open(edit piece, plan.side, spots[i].x, spots[i].z)
-            island.generate(edit land, plan, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
-            send_blocks(edit piece, edit land, share.shape)
+    while true {
+        match next_chunk(spots.length) {
+            case Option.Some(i) {
+                world_stream.open(edit piece, plan.side, spots[i].x, spots[i].z)
+                island.generate(edit land, plan, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+                send_blocks(edit piece, edit land, shape)
+            }
+            case Option.None {
+                return
+            }
         }
     }
-    finish()
 }
 
-function send_model(share: Share) {
+function read_model(edit source: Text) returns Bool {
+    var line = Text()
+    while read_stdin_line(65536, edit line) == IoStatus.Ok and line.length > 0 {
+        if line == "end\n" {
+            return true
+        }
+        append(edit source, line)
+    }
+    return false
+}
+
+function send_model(shape: Shape) {
     var source = Text()
     var statue = model.empty()
-    if read_stdin(1048576, edit source) != IoStatus.Ok {
+    if not read_model(edit source) {
         reject("cannot read the model")
         return
     }
@@ -156,26 +174,30 @@ function send_model(share: Share) {
     world_stream.order(statue.side, edit spots)
     let border = world_stream.border
     send_palette()
-    for i in 0..spots.length {
-        if i % share.count == share.index {
-            world_stream.open(edit piece, statue.side, spots[i].x, spots[i].z)
-            model.generate(edit land, statue, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
-            send_blocks(edit piece, edit land, share.shape)
+    while true {
+        match next_chunk(spots.length) {
+            case Option.Some(i) {
+                world_stream.open(edit piece, statue.side, spots[i].x, spots[i].z)
+                model.generate(edit land, statue, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+                send_blocks(edit piece, edit land, shape)
+            }
+            case Option.None {
+                return
+            }
         }
     }
-    finish()
 }
 
 function main() {
-    match read_share() {
-        case Option.Some(share) {
-            if arg(4) == "model" {
-                send_model(share)
+    match read_shape() {
+        case Option.Some(shape) {
+            if arg(2) == "model" {
+                send_model(shape)
                 return
             }
             match read_plan() {
                 case Option.Some(plan) {
-                    send_island(share, plan)
+                    send_island(shape, plan)
                 }
                 case Option.None {
                     reject("the island settings are wrong")
@@ -183,7 +205,7 @@ function main() {
             }
         }
         case Option.None {
-            reject("usage: web_world surface|cubes index count model|island ...")
+            reject("usage: web_world surface|cubes model|island ...")
         }
     }
 }

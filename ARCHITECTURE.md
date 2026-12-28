@@ -15,6 +15,7 @@ GCC must be on PATH. `million.exe` reads `assets/` from its own folder, so it st
 | Million-block test | [docs/million.md](docs/million.md) |
 | Browser version | [docs/web.md](docs/web.md) |
 | Models such as the astronaut | [docs/models.md](docs/models.md) |
+| Why worlds load fast | [docs/speed.md](docs/speed.md) |
 | Shadows and block textures in the browser | [docs/looks.md](docs/looks.md) |
 
 ## Rules

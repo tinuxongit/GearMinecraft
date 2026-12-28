@@ -25,6 +25,7 @@ The first lines of `web/public/astronaut.txt` list the arguments of each command
 | `carve` | Removes blocks, with the color `air` |
 
 - Shapes are `ball`, `box`, `tube`, `pole`, `ring`, `cloth` and `glyph`.
+- The moon is optional. Its radius goes from 40 to 900.
 - Later lines win over earlier ones.
 - A `glyph` has at most 60 cells and rows of equal width.
 - A color is shown as a real block when textures are on. A new color in `palette.gear` gets one after running `block_textures.py`, see [looks.md](looks.md).

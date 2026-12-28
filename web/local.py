@@ -19,10 +19,16 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         super().end_headers()
 
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128
 
 
 def newest_minecraft() -> Path:
@@ -43,7 +49,7 @@ def main() -> None:
     block_textures.build(source, LOCAL)
     print(f"Textures from {source.name}: http://127.0.0.1:{port}", flush=True)
     handler = functools.partial(Handler, directory=str(WEB / "public"))
-    ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
+    Server(("127.0.0.1", port), handler).serve_forever()
 
 
 main()

@@ -15,7 +15,7 @@ cd web && npx wrangler@4 deploy
 | `src/world_stream.gear` | Faces or cubes of one 64 x 64 chunk |
 | `web/public/worlds.json` | The selectable worlds |
 | `web/public/worlds.js` | Reads and checks that file |
-| `web/public/loader.js` | Shares the chunks among up to 8 workers, 4 on touch devices |
+| `web/public/loader.js` | Shares the chunks among up to 16 workers, 6 on touch devices. Workers stay open between worlds |
 | `web/public/world-worker.js`, `wasi.js` | Run the module off the main thread and split its output into chunks |
 | `web/public/astronaut.txt` | The 100M world, see [models.md](models.md) |
 | `web/public/renderer.js`, `shaders.js`, `program.js` | WebGL buffers and draws |
@@ -45,8 +45,7 @@ A new entry in `worlds.json` needs no code.
 
 ## Data
 
-- Gear makes one chunk at a time, so memory stays small for every world size. Chunks are sorted from the center, and each worker takes every n-th one.
-- The buried rock of a column is stored as a range and never filled block by block. That is what makes big worlds fast.
+- Gear makes one chunk at a time, so memory stays small for every world size. Chunks are sorted from the center. Gear reads the number of the next chunk from standard input, after the model if there is one, and stops at the end of the input. See [speed.md](speed.md).
 - The output is the palette (count, then RGBA), then each chunk: left, front, right, back, solid, water and six counts as 32-bit words, then the items.
 - A position word has x (6 bits), z (6), y (10) and block (10), counted from the corner of the chunk.
 - A face has 8 bytes: position and block in one word, four corner shades in the other. Faces are grouped by direction, so whole groups that look away are not drawn. A cube has 4 bytes.

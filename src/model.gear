@@ -280,11 +280,12 @@ function read_moon(edit reader: Reader, edit model: Model) {
     model.moon.radius = read_size(edit reader)
     let count = to_int(read_number(edit reader))
     let clear_top = read_number(edit reader)
-    if count > 1000 or model.moon.radius < 40.0 {
+    if count > 1000 or model.moon.radius < 40.0 or model.moon.radius > moon.largest {
         reader.failed = true
         return
     }
     moon.scatter_craters(edit model.moon, count, clear_top)
+    moon.prepare_tones(edit model.moon)
 }
 
 function read_line(edit reader: Reader, edit model: Model) {
@@ -356,8 +357,13 @@ public function read(text: Text, edit model: Model) returns Result[Bool, Int] {
 
 public function generate(edit land: volume.Volume, model: Model, left: Int, front: Int, size: Int) {
     volume.reset(edit land, left, front, size, model.height, palette.moon_deep)
-    moon.generate(edit land, model.moon)
+    if model.moon.radius > 0.0 {
+        moon.generate(edit land, model.moon)
+    }
     for form in model.shapes {
         sculpt.stamp(edit land, form, model.moon.center.x)
+    }
+    if model.moon.radius > 0.0 {
+        moon.paint(edit land, model.moon, volume.Area { left: left + 1, front: front + 1, right: left + size - 1, back: front + size - 1 })
     }
 }

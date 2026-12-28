@@ -1,8 +1,8 @@
 const BAD_DESCRIPTOR = 8;
 const WRONG_EXIT = /^exit [1-9]/;
 
-function createImports(module, args, input, onOutput, onError, getMemory) {
-    let unread = new TextEncoder().encode(input);
+function createImports(module, args, readInput, onOutput, onError, getMemory) {
+    let unread = new Uint8Array();
     const encoded = args.map((arg) => new TextEncoder().encode(`${arg}\0`));
     const view = () => new DataView(getMemory().buffer);
     const calls = {
@@ -41,6 +41,9 @@ function createImports(module, args, input, onOutput, onError, getMemory) {
             return 0;
         },
         fd_read(_descriptor, list, count, read) {
+            if (unread.length === 0) {
+                unread = new TextEncoder().encode(readInput());
+            }
             let total = 0;
             for (let i = 0; i < count; i++) {
                 const start = view().getUint32(list + i * 8, true);
@@ -69,13 +72,13 @@ function createImports(module, args, input, onOutput, onError, getMemory) {
     return imports;
 }
 
-export async function runModule(module, args, input, onOutput) {
+export async function runModule(module, args, readInput, onOutput) {
     let memory;
     let problem = "";
     const imports = createImports(
         module,
         ["world", ...args],
-        input,
+        readInput,
         onOutput,
         (bytes) => {
             problem += new TextDecoder().decode(bytes.slice());
