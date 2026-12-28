@@ -5,18 +5,10 @@ import "font/edges.gear" as edges
 import "font/face.gear" as face
 import "font/outline.gear" as outline
 import "font/raster.gear" as raster
+import "font/status.gear" as states
 import "font/utf8.gear" as utf8
 
-public enum FontStatus {
-    Ok,
-    NotOpen,
-    NotAFont,
-    Unsupported,
-    MissingTable,
-    Malformed,
-    TooLarge,
-    InvalidSize
-}
+public states.FontStatus
 
 public struct LineMetrics {
     ascent: Int
@@ -40,27 +32,27 @@ public struct Glyph {
 }
 
 public struct Slot {
-    status: FontStatus
-    start: Int
-    left: Int
-    top: Int
-    width: Int
-    height: Int
+    private status: states.FontStatus
+    private start: Int
+    private left: Int
+    private top: Int
+    private width: Int
+    private height: Int
 }
 
 public struct Cache {
-    index: Map[Int, Int]
-    slots: List[Slot]
-    coverage: Bytes
+    private index: Map[Int, Int]
+    private slots: List[Slot]
+    private coverage: Bytes
 }
 
 public struct Font {
-    face: face.Face
-    outline: outline.Outline
-    raster: raster.Raster
-    rendered: Bytes
-    cache: Cache
-    open: Bool = false
+    private face: face.Face
+    private outline: outline.Outline
+    private raster: raster.Raster
+    private rendered: Bytes
+    private cache: Cache
+    private open: Bool = false
     rasterized: Int = 0
 }
 
@@ -72,7 +64,7 @@ public struct Step {
 }
 
 struct Rendered {
-    status: FontStatus
+    status: states.FontStatus
     frame: edges.Frame
 }
 
@@ -92,36 +84,26 @@ function max_cached_bytes() returns Int {
     return 8388608
 }
 
-function parse(edit source: face.Face) returns FontStatus {
-    match face.container(source.data) {
-        case face.Container.Unknown {
-            return FontStatus.NotAFont
-        }
-        case face.Container.Other {
-            return FontStatus.Unsupported
-        }
-        case face.Container.TrueType {}
+function parse(edit source: face.Face) returns states.FontStatus {
+    let container = face.container(source.data)
+    if container != states.FontStatus.Ok {
+        return container
     }
     if not face.has_directory(source.data) {
-        return FontStatus.Malformed
+        return states.FontStatus.Malformed
     }
     if not face.has_required_tables(source.data) {
-        return FontStatus.MissingTable
+        return states.FontStatus.MissingTable
     }
     if not face.read_headers(edit source) or not face.read_glyph_tables(edit source) {
-        return FontStatus.Malformed
+        return states.FontStatus.Malformed
     }
-    match face.read_charmap(edit source) {
-        case charmap.Choice.Malformed {
-            return FontStatus.Malformed
-        }
-        case charmap.Choice.Unsupported {
-            return FontStatus.Unsupported
-        }
-        case charmap.Choice.Ok {}
+    let table = face.read_charmap(edit source)
+    if table != states.FontStatus.Ok {
+        return table
     }
     face.read_kerning(edit source)
-    return FontStatus.Ok
+    return states.FontStatus.Ok
 }
 
 function empty_cache(edit cache: Cache) {
@@ -130,24 +112,24 @@ function empty_cache(edit cache: Cache) {
     clear(edit cache.coverage)
 }
 
-public function open(data: Bytes, edit font: Font) returns FontStatus {
+public function open(data: Bytes, edit font: Font) returns states.FontStatus {
     empty_cache(edit font.cache)
     clear(edit font.face.data)
     append_bytes(edit font.face.data, data)
     font.rasterized = 0
     let status = parse(edit font.face)
-    font.open = status == FontStatus.Ok
+    font.open = status == states.FontStatus.Ok
     return status
 }
 
-public function usable(font: Font, size: Int) returns FontStatus {
+public function usable(font: Font, size: Int) returns states.FontStatus {
     if not font.open {
-        return FontStatus.NotOpen
+        return states.FontStatus.NotOpen
     }
     if size < 1 or size > max_size() {
-        return FontStatus.InvalidSize
+        return states.FontStatus.InvalidSize
     }
-    return FontStatus.Ok
+    return states.FontStatus.Ok
 }
 
 function scale(source: face.Face, value: Int, size: Int) returns Int {
@@ -159,7 +141,7 @@ function to_pixels_up(value: Int) returns Int {
 }
 
 public function line_metrics(font: Font, size: Int) returns LineMetrics {
-    if usable(font, size) != FontStatus.Ok {
+    if usable(font, size) != states.FontStatus.Ok {
         return LineMetrics { ascent: 0, descent: 0, height: 0 }
     }
     let ascent = to_pixels_up(scale(font.face, font.face.ascent, size))
@@ -178,28 +160,23 @@ public function glyph_index(font: Font, code: Int) returns Int {
 function rasterize(source: face.Face, glyph: Int, size: Int, shift: Int, edit shape: outline.Outline, edit scratch: raster.Raster, edit out: Bytes) returns Rendered {
     let empty = edges.Frame { fits: true, left: 0, top: 0, width: 0, height: 0 }
     clear(edit out)
-    match outline.read(source, glyph, edit shape) {
-        case outline.Reading.Malformed {
-            return Rendered { status: FontStatus.Malformed, frame: empty }
-        }
-        case outline.Reading.TooLarge {
-            return Rendered { status: FontStatus.TooLarge, frame: empty }
-        }
-        case outline.Reading.Ok {}
+    let reading = outline.read(source, glyph, edit shape)
+    if reading != states.FontStatus.Ok {
+        return Rendered { status: reading, frame: empty }
     }
     let frame = raster.render(shape, size, source.units, shift, edit scratch, edit out)
     if not frame.fits {
-        return Rendered { status: FontStatus.TooLarge, frame: empty }
+        return Rendered { status: states.FontStatus.TooLarge, frame: empty }
     }
-    return Rendered { status: FontStatus.Ok, frame: frame }
+    return Rendered { status: states.FontStatus.Ok, frame: frame }
 }
 
-public function render_glyph(edit font: Font, glyph: Int, size: Int, edit out: Glyph) returns FontStatus {
+public function render_glyph(edit font: Font, glyph: Int, size: Int, edit out: Glyph) returns states.FontStatus {
     clear(edit out.coverage)
     out.width = 0
     out.height = 0
     let ready = usable(font, size)
-    if ready != FontStatus.Ok {
+    if ready != states.FontStatus.Ok {
         return ready
     }
     if glyph < 0 or glyph >= font.face.glyphs {
@@ -233,7 +210,7 @@ function cached_slot(edit font: Font, glyph: Int, size: Int, phase: Int) returns
     return slot
 }
 
-function draw_at(edit font: Font, glyph: Int, offset: Int, pen: Pen, edit pixels: List[Int], width: Int) returns FontStatus {
+function draw_at(edit font: Font, glyph: Int, offset: Int, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
     let steps = binary.round_div(offset * phases(), edges.one())
     let phase = steps - binary.floor_div(steps, phases()) * phases()
     let index = cached_slot(edit font, glyph, pen.size, phase)
@@ -244,16 +221,16 @@ function draw_at(edit font: Font, glyph: Int, offset: Int, pen: Pen, edit pixels
     return slot.status
 }
 
-function drawable(font: Font, size: Int, pixels: List[Int], width: Int) returns FontStatus {
+function drawable(font: Font, size: Int, pixels: List[Int], width: Int) returns states.FontStatus {
     if width < 1 or pixels.length % width != 0 {
-        return FontStatus.InvalidSize
+        return states.FontStatus.InvalidSize
     }
     return usable(font, size)
 }
 
-public function draw_glyph(edit font: Font, glyph: Int, pen: Pen, edit pixels: List[Int], width: Int) returns FontStatus {
+public function draw_glyph(edit font: Font, glyph: Int, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
     let ready = drawable(font, pen.size, pixels, width)
-    if ready != FontStatus.Ok {
+    if ready != states.FontStatus.Ok {
         return ready
     }
     if glyph < 0 or glyph >= font.face.glyphs {
@@ -277,9 +254,9 @@ public function next_glyph(font: Font, text: Text, at: Int, x: Int, previous: In
     return Step { glyph: glyph, x: start, next: next, length: symbol.length }
 }
 
-public function draw_text(edit font: Font, text: Text, pen: Pen, edit pixels: List[Int], width: Int) returns FontStatus {
+public function draw_text(edit font: Font, text: Text, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
     var status = drawable(font, pen.size, pixels, width)
-    if status != FontStatus.Ok {
+    if status != states.FontStatus.Ok {
         return status
     }
     var at = 0
@@ -288,7 +265,7 @@ public function draw_text(edit font: Font, text: Text, pen: Pen, edit pixels: Li
     while at < text.length {
         let step = next_glyph(font, text, at, offset, previous, pen.size)
         let drawn = draw_at(edit font, step.glyph, step.x, pen, edit pixels, width)
-        if status == FontStatus.Ok {
+        if status == states.FontStatus.Ok {
             status = drawn
         }
         offset = step.next
@@ -299,7 +276,7 @@ public function draw_text(edit font: Font, text: Text, pen: Pen, edit pixels: Li
 }
 
 public function measure_text(font: Font, text: Text, size: Int) returns Int {
-    if usable(font, size) != FontStatus.Ok {
+    if usable(font, size) != states.FontStatus.Ok {
         return 0
     }
     var at = 0
@@ -314,7 +291,7 @@ public function measure_text(font: Font, text: Text, size: Int) returns Int {
     return to_pixels_up(offset)
 }
 
-public function draw_string(edit font: Font, text: String, pen: Pen, edit pixels: List[Int], width: Int) returns FontStatus {
+public function draw_string(edit font: Font, text: String, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
     var copy = Text()
     append(edit copy, text)
     return draw_text(edit font, copy, pen, edit pixels, width)

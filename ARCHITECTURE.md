@@ -3,7 +3,7 @@
 ## Run
 
 ```sh
-toolchain/gear.exe build src/million.gear --fast && mv src/million.exe .
+toolchain/gear.exe build src/million.gear && mv src/million.exe .
 ./million.exe
 ./million.exe --bench
 ```

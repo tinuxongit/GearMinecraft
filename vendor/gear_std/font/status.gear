@@ -1,0 +1,10 @@
+public enum FontStatus {
+    Ok,
+    NotOpen,
+    NotAFont,
+    Unsupported,
+    MissingTable,
+    Malformed,
+    TooLarge,
+    InvalidSize
+}

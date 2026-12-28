@@ -1,11 +1,6 @@
 import "binary.gear" as binary
 import "face.gear" as face
-
-public enum Reading {
-    Ok,
-    Malformed,
-    TooLarge
-}
+import "status.gear" as states
 
 public struct Point {
     x: Int
@@ -16,8 +11,8 @@ public struct Point {
 public struct Outline {
     points: List[Point]
     ends: List[Int]
-    flags: List[Int]
-    components: Int = 0
+    private flags: List[Int]
+    private components: Int = 0
     origin: Int = 0
 }
 
@@ -81,10 +76,10 @@ function read_flags(data: Bytes, start: Int, count: Int, edit flags: List[Int]) 
 
 function axis_size(flags: List[Int], short: Int, same: Int) returns Int {
     var size = 0
-    for i in 0..flags.length {
-        if has(flags[i], short) {
+    for flag in flags {
+        if has(flag, short) {
             size += 1
-        } else if not has(flags[i], same) {
+        } else if not has(flag, same) {
             size += 2
         }
     }
@@ -95,8 +90,7 @@ function read_axis(data: Bytes, start: Int, short: Int, same: Int, vertical: Boo
     let first = outline.points.length - outline.flags.length
     var at = start
     var value = 0
-    for i in 0..outline.flags.length {
-        let flag = outline.flags[i]
+    for i, flag in outline.flags {
         if has(flag, short) {
             if has(flag, same) {
                 value += data[at]
@@ -105,7 +99,7 @@ function read_axis(data: Bytes, start: Int, short: Int, same: Int, vertical: Boo
             }
             at += 1
         } else if not has(flag, same) {
-            value += binary.i16(data, at)
+            value += i16_at(data, at)
             at += 2
         }
         if not within(value, 32768) {
@@ -120,46 +114,46 @@ function read_axis(data: Bytes, start: Int, short: Int, same: Int, vertical: Boo
     return true
 }
 
-function read_simple(data: Bytes, contours: Int, edit outline: Outline) returns Reading {
+function read_simple(data: Bytes, contours: Int, edit outline: Outline) returns states.FontStatus {
     if contours == 0 {
-        return Reading.Ok
+        return states.FontStatus.Ok
     }
     if contours * 2 + 2 > data.length {
-        return Reading.Malformed
+        return states.FontStatus.Malformed
     }
     if outline.ends.length + contours > max_points() {
-        return Reading.TooLarge
+        return states.FontStatus.TooLarge
     }
     let first = outline.points.length
     var count = 0
     for i in 0..contours {
-        let next = binary.u16(data, i * 2) + 1
+        let next = u16_at(data, i * 2) + 1
         if next < count {
-            return Reading.Malformed
+            return states.FontStatus.Malformed
         }
         count = next
         push(edit outline.ends, first + count)
     }
     if first + count > max_points() {
-        return Reading.TooLarge
+        return states.FontStatus.TooLarge
     }
     let instructions = contours * 2
-    let flags_start = instructions + 2 + binary.u16(data, instructions)
+    let flags_start = instructions + 2 + u16_at(data, instructions)
     let xs = read_flags(data, flags_start, count, edit outline.flags)
     if xs < 0 {
-        return Reading.Malformed
+        return states.FontStatus.Malformed
     }
     let ys = xs + axis_size(outline.flags, 2, 16)
     if ys + axis_size(outline.flags, 4, 32) > data.length {
-        return Reading.Malformed
+        return states.FontStatus.Malformed
     }
     for i in 0..count {
         push(edit outline.points, Point { x: 0, y: 0, on: has(outline.flags[i], 1) })
     }
     if not read_axis(data, xs, 2, 16, false, edit outline) or not read_axis(data, ys, 4, 32, true, edit outline) {
-        return Reading.Malformed
+        return states.FontStatus.Malformed
     }
-    return Reading.Ok
+    return states.FontStatus.Ok
 }
 
 function transform_size(flags: Int) returns Int {
@@ -177,14 +171,14 @@ function transform_size(flags: Int) returns Int {
 
 function read_transform(data: Bytes, at: Int, flags: Int) returns Transform {
     if has(flags, 8) {
-        let scale = binary.i16(data, at)
+        let scale = i16_at(data, at)
         return Transform { xx: scale, xy: 0, yx: 0, yy: scale }
     }
     if has(flags, 64) {
-        return Transform { xx: binary.i16(data, at), xy: 0, yx: 0, yy: binary.i16(data, at + 2) }
+        return Transform { xx: i16_at(data, at), xy: 0, yx: 0, yy: i16_at(data, at + 2) }
     }
     if has(flags, 128) {
-        return Transform { xx: binary.i16(data, at), yx: binary.i16(data, at + 2), xy: binary.i16(data, at + 4), yy: binary.i16(data, at + 6) }
+        return Transform { xx: i16_at(data, at), yx: i16_at(data, at + 2), xy: i16_at(data, at + 4), yy: i16_at(data, at + 6) }
     }
     return Transform { xx: 16384, xy: 0, yx: 0, yy: 16384 }
 }
@@ -199,30 +193,30 @@ function scaled(offset: Int, along: Int, across: Int) returns Int {
     return to_int(round(to_float(offset) * sqrt(x * x + y * y)))
 }
 
-function place(first: Int, by: Transform, dx: Int, dy: Int, edit outline: Outline) returns Reading {
+function place(first: Int, by: Transform, dx: Int, dy: Int, edit outline: Outline) returns states.FontStatus {
     for i in first..outline.points.length {
         var point = apply(outline.points[i], by)
         point.x += dx
         point.y += dy
         if not within(point.x, max_coordinate()) or not within(point.y, max_coordinate()) {
-            return Reading.TooLarge
+            return states.FontStatus.TooLarge
         }
         outline.points[i] = point
     }
-    return Reading.Ok
+    return states.FontStatus.Ok
 }
 
-function read_compound(source: face.Face, data: Bytes, depth: Int, edit outline: Outline) returns Reading {
+function read_compound(source: face.Face, data: Bytes, depth: Int, edit outline: Outline) returns states.FontStatus {
     let base = outline.points.length
     var at = 0
     var more = true
     var origin = outline.origin
     while more {
         if at + 4 > data.length {
-            return Reading.Malformed
+            return states.FontStatus.Malformed
         }
-        let flags = binary.u16(data, at)
-        let glyph = binary.u16(data, at + 2)
+        let flags = u16_at(data, at)
+        let glyph = u16_at(data, at + 2)
         at += 4
         let words = has(flags, 1)
         var size = 2
@@ -232,19 +226,19 @@ function read_compound(source: face.Face, data: Bytes, depth: Int, edit outline:
             sign = 32768
         }
         if at + size + transform_size(flags) > data.length or glyph >= source.glyphs {
-            return Reading.Malformed
+            return states.FontStatus.Malformed
         }
         var first = data[at]
         var second = data[at + 1]
         if words {
-            first = binary.u16(data, at)
-            second = binary.u16(data, at + 2)
+            first = u16_at(data, at)
+            second = u16_at(data, at + 2)
         }
         let by = read_transform(data, at + size, flags)
         at += size + transform_size(flags)
         let child = outline.points.length
         let reading = read_nested(source, glyph, depth + 1, edit outline)
-        if reading != Reading.Ok {
+        if reading != states.FontStatus.Ok {
             return reading
         }
         if has(flags, 512) {
@@ -261,7 +255,7 @@ function read_compound(source: face.Face, data: Bytes, depth: Int, edit outline:
             }
         } else {
             if base + first >= child or child + second >= outline.points.length {
-                return Reading.Malformed
+                return states.FontStatus.Malformed
             }
             let anchor = outline.points[base + first]
             let point = apply(outline.points[child + second], by)
@@ -269,37 +263,37 @@ function read_compound(source: face.Face, data: Bytes, depth: Int, edit outline:
             dy = anchor.y - point.y
         }
         let placed = place(child, by, dx, dy, edit outline)
-        if placed != Reading.Ok {
+        if placed != states.FontStatus.Ok {
             return placed
         }
         more = has(flags, 32)
     }
     outline.origin = origin
-    return Reading.Ok
+    return states.FontStatus.Ok
 }
 
-function read_nested(source: face.Face, glyph: Int, depth: Int, edit outline: Outline) returns Reading {
+function read_nested(source: face.Face, glyph: Int, depth: Int, edit outline: Outline) returns states.FontStatus {
     outline.components += 1
     if depth > max_depth() or outline.components > max_components() {
-        return Reading.TooLarge
+        return states.FontStatus.TooLarge
     }
     let range = face.outline_of(source, glyph)
     if range.end == range.start {
         outline.origin = 0
-        return Reading.Ok
+        return states.FontStatus.Ok
     }
     if range.start + 10 > range.end or range.end > source.outlines_end {
-        return Reading.Malformed
+        return states.FontStatus.Malformed
     }
-    let contours = binary.i16(source.data, range.start)
-    outline.origin = face.bearing_of(source, glyph) - binary.i16(source.data, range.start + 2)
+    let contours = i16_at(source.data, range.start)
+    outline.origin = face.bearing_of(source, glyph) - i16_at(source.data, range.start + 2)
     if contours < 0 {
         return read_compound(source, source.data[range.start + 10..range.end], depth, edit outline)
     }
     return read_simple(source.data[range.start + 10..range.end], contours, edit outline)
 }
 
-public function read(source: face.Face, glyph: Int, edit outline: Outline) returns Reading {
+public function read(source: face.Face, glyph: Int, edit outline: Outline) returns states.FontStatus {
     clear(edit outline.points)
     clear(edit outline.ends)
     outline.components = 0

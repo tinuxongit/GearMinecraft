@@ -1,13 +1,13 @@
 # Browser version
 
-[test.commonpowered.com](https://test.commonpowered.com) shows seven worlds of up to 100 million solid blocks. The 10M world is a snow castle with a gorilla on its tower, the 100M world an astronaut on the moon. Gear has no GPU in the browser yet, so Gear makes the blocks and faces as WebAssembly and WebGL 2 draws them.
+[test.commonpowered.com](https://test.commonpowered.com) shows seven worlds of up to 100 million solid blocks. The 10M world is a snow castle with a gorilla on its tower, the 100M world an astronaut on the moon. Gear cannot use the GPU in the browser yet, so Gear makes the blocks and faces as WebAssembly and WebGL 2 draws them.
 
 ```sh
 sh web/build.sh
 cd web && npx wrangler@4 deploy
 ```
 
-`build.sh` uses Zig, which `gear.exe` needs for WebAssembly. Deploying needs a Wrangler login to the account that owns `commonpowered.com`.
+`gear.exe` writes the WebAssembly module by itself, so `build.sh` needs no other tool. Do not add `--fast`, because that mode needs Zig. Deploying needs a Wrangler login to the account that owns `commonpowered.com`.
 
 | File | Job |
 | --- | --- |

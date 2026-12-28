@@ -3,23 +3,23 @@ import "font/binary.gear" as binary
 import "font/edges.gear" as edges
 
 public struct Slot {
-    x: Int
-    y: Int
-    left: Int
-    top: Int
-    width: Int
-    height: Int
+    private x: Int
+    private y: Int
+    private left: Int
+    private top: Int
+    private width: Int
+    private height: Int
 }
 
 public struct Atlas {
     texture: GpuTexture
-    index: Map[Int, Int]
-    slots: List[Slot]
-    glyph: font.Glyph
-    side: Int = 0
-    next_x: Int = 0
-    next_y: Int = 0
-    row: Int = 0
+    private index: Map[Int, Int]
+    private slots: List[Slot]
+    private glyph: font.Glyph
+    private side: Int = 0
+    private next_x: Int = 0
+    private next_y: Int = 0
+    private row: Int = 0
 }
 
 public function open(gpu: Gpu, side: Int, edit atlas: Atlas) returns GpuStatus {

@@ -1,9 +1,9 @@
 import "binary.gear" as binary
 
 public struct Pairs {
-    start: Int
-    count: Int
-    replaces: Bool
+    private start: Int
+    private count: Int
+    private replaces: Bool
 }
 
 function max_subtables() returns Int {
@@ -11,19 +11,19 @@ function max_subtables() returns Int {
 }
 
 public function read(data: Bytes, table: binary.Table, edit out: List[Pairs]) {
-    if binary.u16(data, table.start) != 0 {
+    if u16_at(data, table.start) != 0 {
         return
     }
-    let subtables = min(binary.u16(data, table.start + 2), max_subtables())
+    let subtables = min(u16_at(data, table.start + 2), max_subtables())
     var at = table.start + 4
     for i in 0..subtables {
         if at + 14 > table.end {
             return
         }
-        let coverage = binary.u16(data, at + 4)
-        var size = binary.u16(data, at + 2)
+        let coverage = u16_at(data, at + 4)
+        var size = u16_at(data, at + 2)
         if coverage / 256 == 0 and bit_and(coverage, 7) == 1 {
-            let count = min(binary.u16(data, at + 6), (table.end - at - 14) / 6)
+            let count = min(u16_at(data, at + 6), (table.end - at - 14) / 6)
             push(edit out, Pairs { start: at + 14, count: count, replaces: bit_and(coverage, 8) != 0 })
             size = max(size, 14 + count * 6)
         }
@@ -40,7 +40,7 @@ function find(data: Bytes, pairs: Pairs, wanted: Int) returns Int {
     while low < high {
         let middle = (low + high) / 2
         let at = pairs.start + middle * 6
-        let pair = binary.u32(data, at)
+        let pair = u32_at(data, at)
         if pair == wanted {
             return at
         }
@@ -55,13 +55,13 @@ function find(data: Bytes, pairs: Pairs, wanted: Int) returns Int {
 
 public function lookup(data: Bytes, tables: List[Pairs], left: Int, right: Int) returns Int {
     var total = 0
-    for i in 0..tables.length {
-        let at = find(data, tables[i], left * 65536 + right)
+    for table in tables {
+        let at = find(data, table, left * 65536 + right)
         if at >= 0 {
-            if tables[i].replaces {
+            if table.replaces {
                 total = 0
             }
-            total += binary.i16(data, at + 4)
+            total += i16_at(data, at + 4)
         }
     }
     return total

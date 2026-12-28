@@ -151,8 +151,7 @@ public function trace(source: outline.Outline, size: Int, units: Int, shift: Int
     let by = Placement { scale: size * one(), divisor: units * step, origin: source.origin * step, shift: shift }
     clear(edit edges)
     var first = 0
-    for i in 0..source.ends.length {
-        let end = source.ends[i]
+    for end in source.ends {
         if end - first > 1 and not add_contour(source.points, first, end, by, edit edges) {
             return false
         }
@@ -169,11 +168,11 @@ public function measure(edges: List[Edge]) returns Frame {
     var right = -left
     var top = left
     var bottom = right
-    for i in 0..edges.length {
-        left = min(left, min(edges[i].x0, edges[i].x1))
-        right = max(right, max(edges[i].x0, edges[i].x1))
-        top = min(top, edges[i].y0)
-        bottom = max(bottom, edges[i].y1)
+    for edge in edges {
+        left = min(left, min(edge.x0, edge.x1))
+        right = max(right, max(edge.x0, edge.x1))
+        top = min(top, edge.y0)
+        bottom = max(bottom, edge.y1)
     }
     left = binary.floor_div(left, one())
     top = binary.floor_div(top, one())

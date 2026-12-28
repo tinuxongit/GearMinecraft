@@ -3,19 +3,19 @@ import "edges.gear" as edges
 import "outline.gear" as outline
 
 public struct Crossing {
-    edge: Int
-    top: Int
-    bottom: Int
+    private edge: Int
+    private top: Int
+    private bottom: Int
 }
 
 public struct Raster {
-    edges: List[edges.Edge]
-    rows: List[Int]
-    waiting: List[Int]
-    active: List[Crossing]
-    cover: List[Int]
-    area: List[Int]
-    work: Int = 0
+    private edges: List[edges.Edge]
+    private rows: List[Int]
+    private waiting: List[Int]
+    private active: List[Crossing]
+    private cover: List[Int]
+    private area: List[Int]
+    private work: Int = 0
 }
 
 function max_work() returns Int {
@@ -39,13 +39,13 @@ function place_edges(frame: edges.Frame, edit raster: Raster) {
         push(edit raster.cover, 0)
         push(edit raster.area, 0)
     }
-    for i in 0..raster.edges.length {
-        raster.edges[i].x0 -= frame.left * edges.one()
-        raster.edges[i].x1 -= frame.left * edges.one()
-        raster.edges[i].y0 -= frame.top * edges.one()
-        raster.edges[i].y1 -= frame.top * edges.one()
-        let row = raster.edges[i].y0 / edges.one()
-        raster.edges[i].next = raster.rows[row]
+    for i, edit edge in edit raster.edges {
+        edge.x0 -= frame.left * edges.one()
+        edge.x1 -= frame.left * edges.one()
+        edge.y0 -= frame.top * edges.one()
+        edge.y1 -= frame.top * edges.one()
+        let row = edge.y0 / edges.one()
+        edge.next = raster.rows[row]
         raster.rows[row] = i
     }
 }
@@ -115,8 +115,8 @@ function drop_finished(y: Int, limit: Int, edit raster: Raster) returns Int {
 }
 
 function set_bottoms(y: Int, edit raster: Raster) {
-    for i in 0..raster.active.length {
-        raster.active[i].bottom = edge_x(raster.edges[raster.active[i].edge], y)
+    for edit crossing in edit raster.active {
+        crossing.bottom = edge_x(raster.edges[crossing.edge], y)
     }
 }
 
@@ -150,8 +150,7 @@ function first_swap(active: List[Crossing], y: Int, limit: Int) returns Int {
 
 function add_band(height: Int, edit raster: Raster) {
     var winding = 0
-    for i in 0..raster.active.length {
-        let crossing = raster.active[i]
+    for crossing in raster.active {
         let before = winding
         winding += raster.edges[crossing.edge].winding
         if before == 0 {
@@ -180,8 +179,8 @@ function sweep_row(row: Int, edit raster: Raster) returns Bool {
         var next = start_edges(y, limit, edit raster)
         next = drop_finished(y, next, edit raster)
         if raster.active.length > 0 {
-            for i in 0..raster.active.length {
-                raster.active[i].top = edge_x(raster.edges[raster.active[i].edge], y)
+            for edit crossing in edit raster.active {
+                crossing.top = edge_x(raster.edges[crossing.edge], y)
             }
             set_bottoms(next, edit raster)
             sort_active(edit raster)
