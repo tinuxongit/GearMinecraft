@@ -1,8 +1,10 @@
 import "faces.gear" as faces
+import "occlusion.gear" as occlusion
 import "palette.gear" as palette
 import "world.gear" as world
 
 public let chunk = 32
+let brightness = [255, 217, 179, 128]
 
 public struct ChunkMesh {
     chunk_x: Int
@@ -17,31 +19,12 @@ function push_short(edit out: Bytes, value: Int) {
     push(edit out, bit_and(shift_right(value, 8), 255))
 }
 
-function covers(land: world.World, x: Int, y: Int, z: Int) returns Int {
-    if world.block_at(land, x, y, z) == palette.air {
-        return 0
-    }
-    return 1
-}
-
-function corner_light(land: world.World, out: faces.Cell, shape: faces.Face, r: Int, t: Int) returns Int {
-    let a = shape.across
-    let b = shape.up
-    let beside = covers(land, out.x + a.x * r, out.y + a.y * r, out.z + a.z * r)
-    let over = covers(land, out.x + b.x * t, out.y + b.y * t, out.z + b.z * t)
-    if beside + over == 2 {
-        return 128
-    }
-    let diagonal = covers(land, out.x + a.x * r + b.x * t, out.y + a.y * r + b.y * t, out.z + a.z * r + b.z * t)
-    return 255 - (beside + over + diagonal) * 38
-}
-
 function push_face(edit mesh: ChunkMesh, land: world.World, at: faces.Cell, shape: faces.Face, tint: [3]Int, shade: Int) {
     let outside = faces.Cell { x: at.x + shape.normal.x, y: at.y + shape.normal.y, z: at.z + shape.normal.z }
     var lights = [0, 0, 0, 0]
     for i in 0..4 {
         let corner = faces.corner_at(shape, i)
-        lights[i] = corner_light(land, outside, shape, faces.right(i) * 2 - 1, faces.top(i) * 2 - 1)
+        lights[i] = brightness[occlusion.level(land, outside, shape, i)]
         push_short(edit mesh.vertices, at.x - mesh.chunk_x * chunk + corner.x)
         push_short(edit mesh.vertices, at.y + corner.y)
         push_short(edit mesh.vertices, at.z - mesh.chunk_z * chunk + corner.z)

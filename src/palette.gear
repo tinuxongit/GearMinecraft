@@ -24,6 +24,8 @@ let colors = [
     [168, 128, 250]
 ]
 
+public let count = 11
+
 public function color(block: Int) returns [3]Int {
     return colors[block]
 }

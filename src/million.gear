@@ -63,7 +63,8 @@ function camera_at(us: Int, across: Int, down: Int) returns orbit.Orbit {
 
 function load(edit app: App) returns Result[Bool, GpuStatus] {
     let start = clock_us()
-    world.generate(edit app.land)
+    world.generate(edit app.land, world.million(), 0, 0, world.side)
+    world.count_blocks(edit app.land, 0, 0, world.side, world.side)
     let generated = clock_us()
     try scene.check(gpu_open(edit app.gpu))
     try scene.load(app.gpu, app.land, edit app.scene)

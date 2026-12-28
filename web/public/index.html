@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="description" content="A world of over one million blocks, generated in Gear and drawn all at once." />
+        <meta name="description" content="Worlds of up to 50 million blocks, generated in Gear and drawn all at once." />
         <title>Million Blocks</title>
         <link rel="icon" href="data:," />
         <link rel="stylesheet" href="style.css" />
@@ -13,22 +13,25 @@
         <canvas id="view"></canvas>
         <main>
             <h1>Million Blocks</h1>
-            <p id="status" role="status">Loading</p>
             <dl id="numbers" hidden>
                 <dt>FPS</dt>
                 <dd id="fps">0</dd>
                 <dt>Blocks</dt>
-                <dd id="blocks"></dd>
+                <dd id="blocks">0</dd>
                 <dt>Triangles</dt>
-                <dd id="triangles"></dd>
+                <dd id="triangles">0</dd>
                 <dt>Benchmark</dt>
                 <dd id="result">Not run</dd>
             </dl>
+            <p id="status" role="status">Loading</p>
         </main>
         <nav id="controls" hidden>
-            <button type="button" id="surface" aria-pressed="true">Visible faces</button>
-            <button type="button" id="cubes" aria-pressed="false">Every cube</button>
-            <button type="button" id="benchmark">Benchmark</button>
+            <fieldset id="worlds" aria-label="World size"></fieldset>
+            <fieldset aria-label="Drawing">
+                <button type="button" data-mode="surface">Visible faces</button>
+                <button type="button" data-mode="cubes">Every cube</button>
+                <button type="button" id="benchmark">Benchmark</button>
+            </fieldset>
         </nav>
     </body>
 </html>

@@ -1,0 +1,8 @@
+[
+    { "name": "1M", "side": 256, "height": 64, "depth": 0, "relief": 100 },
+    { "name": "2M", "side": 364, "height": 64, "depth": 0, "relief": 100 },
+    { "name": "5M", "side": 506, "height": 80, "depth": 2, "relief": 115 },
+    { "name": "10M", "side": 616, "height": 88, "depth": 6, "relief": 130 },
+    { "name": "20M", "side": 772, "height": 100, "depth": 10, "relief": 150 },
+    { "name": "50M", "side": 1004, "height": 128, "depth": 20, "relief": 190 }
+]

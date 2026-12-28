@@ -13,9 +13,10 @@ A world of 256 x 256 columns with 1,096,964 solid blocks. The camera circles it 
 | File | Job |
 | --- | --- |
 | `million.gear` | Window, loop and measuring |
-| `world.gear` | Blocks and terrain |
+| `world.gear` | Blocks and terrain of a whole world or one part of it |
 | `palette.gear` | Block numbers and colors |
 | `faces.gear` | Corners and winding of a cube |
+| `occlusion.gear` | How dark each corner of a face is |
 | `terrain_mesh.gear` | Visible faces per 32 x 32 chunk, on all cores |
 | `scene.gear` | GPU buffers and draws of both modes |
 | `orbit.gear` | Camera and the check that all is in view |

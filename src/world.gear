@@ -2,24 +2,59 @@ import "palette.gear" as palette
 
 public let side = 256
 public let height = 64
-let sea = 9
+let margin = 4
+let outside = -1
+
+public struct Plan {
+    side: Int
+    height: Int
+    depth: Int
+    relief: Float
+}
 
 public struct World {
+    side: Int = 0
+    height: Int = 0
+    depth: Int = 0
+    relief: Float = 1.0
+    left: Int = 0
+    front: Int = 0
+    size: Int = 0
     cells: Bytes
+    levels: List[Int]
+    tops: List[Int]
     solid: Int = 0
     water: Int = 0
 }
 
+public function million() returns Plan {
+    return Plan { side: side, height: height, depth: 0, relief: 1.0 }
+}
+
 public function block_at(world: World, x: Int, y: Int, z: Int) returns Int {
-    if x < 0 or y < 0 or z < 0 or x >= side or y >= height or z >= side {
+    let across = x - world.left
+    let along = z - world.front
+    if across < 0 or y < 0 or along < 0 or across >= world.size or y >= world.height or along >= world.size {
         return palette.air
     }
-    return world.cells[(y * side + z) * side + x]
+    return world.cells[(y * world.size + along) * world.size + across]
+}
+
+public function level_at(world: World, x: Int, z: Int) returns Int {
+    return world.levels[(z - world.front + margin) * (world.size + margin * 2) + x - world.left + margin]
+}
+
+public function top_at(world: World, x: Int, z: Int) returns Int {
+    return world.tops[(z - world.front) * world.size + x - world.left]
 }
 
 function put(edit world: World, x: Int, y: Int, z: Int, block: Int) {
-    if x >= 0 and y >= 0 and z >= 0 and x < side and y < height and z < side {
-        world.cells[(y * side + z) * side + x] = block
+    let across = x - world.left
+    let along = z - world.front
+    if across >= 0 and y >= 0 and along >= 0 and across < world.size and y < world.height and along < world.size {
+        let column = along * world.size + across
+        world.cells[y * world.size * world.size + column] = block
+        world.tops[column] = max(world.tops[column], y)
     }
 }
 
@@ -45,36 +80,45 @@ function noise(x: Int, z: Int, size: Int, seed: Int) returns Float {
     return first + (second - first) * along
 }
 
-function ground(x: Int, z: Int) returns Int {
-    let rolling = noise(x, z, 48, 1) * 0.62 + noise(x, z, 21, 2) * 0.27 + noise(x, z, 9, 3) * 0.11
-    let ridge = 1.0 - abs(noise(x, z, 70, 44) * 2.0 - 1.0)
-    let peak = max(noise(x, z, 90, 45) - 0.42, 0.0) * 1.7
-    return clamp(to_int(1.5 + rolling * 17.0 + ridge * ridge * peak * 40.0), 3, height - 16)
+function scaled(world: World, value: Int) returns Int {
+    return to_int(to_float(value) * world.relief)
 }
 
-function top_block(level: Int) returns Int {
-    if level <= sea + 1 {
+function ground(world: World, x: Int, z: Int) returns Int {
+    let rolling = noise(x, z, scaled(world, 48), 1) * 0.62 + noise(x, z, scaled(world, 21), 2) * 0.27 + noise(x, z, scaled(world, 9), 3) * 0.11
+    let ridge = 1.0 - abs(noise(x, z, scaled(world, 70), 44) * 2.0 - 1.0)
+    let peak = max(noise(x, z, scaled(world, 90), 45) - 0.42, 0.0) * 1.7
+    let altitude = 1.5 + rolling * 17.0 + ridge * ridge * peak * 40.0
+    return clamp(world.depth + to_int(altitude * world.relief), 3, world.height - 16)
+}
+
+function sea_level(world: World) returns Int {
+    return world.depth + scaled(world, 9)
+}
+
+function top_block(world: World, level: Int) returns Int {
+    if level <= sea_level(world) + 1 {
         return palette.shore
     }
-    if level > 30 {
+    if level > world.depth + scaled(world, 30) {
         return palette.rime
     }
-    if level > 23 {
+    if level > world.depth + scaled(world, 23) {
         return palette.rock
     }
     return palette.turf
 }
 
 function fill_column(edit world: World, x: Int, z: Int) {
-    let level = ground(x, z)
+    let level = level_at(world, x, z)
     for y in 0..level - 2 {
         put(edit world, x, y, z, palette.rock)
     }
     for y in level - 2..level {
         put(edit world, x, y, z, palette.loam)
     }
-    put(edit world, x, level, z, top_block(level))
-    for y in level + 1..sea + 1 {
+    put(edit world, x, level, z, top_block(world, level))
+    for y in level + 1..sea_level(world) + 1 {
         put(edit world, x, y, z, palette.water)
     }
 }
@@ -113,8 +157,8 @@ function grow_crystal(edit world: World, x: Int, z: Int, level: Int) {
 }
 
 function decorate(edit world: World, x: Int, z: Int) {
-    let level = ground(x, z)
-    let top = top_block(level)
+    let level = level_at(world, x, z)
+    let top = top_block(world, level)
     let pick = palette.hash(x, 7, z)
     if top == palette.turf and pick % 70 == 0 {
         plant_tree(edit world, x, z, level)
@@ -124,26 +168,62 @@ function decorate(edit world: World, x: Int, z: Int) {
     }
 }
 
-public function generate(edit world: World) {
-    fill(edit world.cells, side * side * height, palette.air)
-    for z in 0..side {
-        for x in 0..side {
+function is_inside(world: World, x: Int, z: Int) returns Bool {
+    return x >= 0 and z >= 0 and x < world.side and z < world.side
+}
+
+function measure_levels(edit world: World) {
+    clear(edit world.levels)
+    for z in world.front - margin..world.front + world.size + margin {
+        for x in world.left - margin..world.left + world.size + margin {
+            if is_inside(world, x, z) {
+                push(edit world.levels, ground(world, x, z))
+            } else {
+                push(edit world.levels, outside)
+            }
+        }
+    }
+}
+
+public function generate(edit world: World, plan: Plan, left: Int, front: Int, size: Int) {
+    world.side = plan.side
+    world.height = plan.height
+    world.depth = plan.depth
+    world.relief = plan.relief
+    world.left = left
+    world.front = front
+    world.size = size
+    fill(edit world.cells, size * size * plan.height, palette.air)
+    fill(edit world.tops, size * size, outside)
+    measure_levels(edit world)
+    for z in max(front, 0)..min(front + size, plan.side) {
+        for x in max(left, 0)..min(left + size, plan.side) {
             fill_column(edit world, x, z)
         }
     }
-    for z in 4..side - 4 {
-        for x in 4..side - 4 {
+    for z in max(front - margin, margin)..min(front + size + margin, plan.side - margin) {
+        for x in max(left - margin, margin)..min(left + size + margin, plan.side - margin) {
             decorate(edit world, x, z)
         }
     }
+}
+
+public function count_blocks(edit world: World, left: Int, front: Int, right: Int, back: Int) {
     world.solid = 0
     world.water = 0
-    for block in world.cells {
-        if block == palette.water {
-            world.water += 1
-        } else {
-            if block != palette.air {
-                world.solid += 1
+    for z in front..back {
+        for x in left..right {
+            let level = level_at(world, x, z)
+            world.solid += level + 1
+            for y in level + 1..top_at(world, x, z) + 1 {
+                let block = block_at(world, x, y, z)
+                if block == palette.water {
+                    world.water += 1
+                } else {
+                    if block != palette.air {
+                        world.solid += 1
+                    }
+                }
             }
         }
     }
