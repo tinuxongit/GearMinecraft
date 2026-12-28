@@ -13,6 +13,7 @@ GCC must be on PATH. `million.exe` reads `assets/` from its own folder, so it st
 | Area | Read |
 | --- | --- |
 | Million-block test | [docs/million.md](docs/million.md) |
+| Browser version | [docs/web.md](docs/web.md) |
 
 ## Rules
 

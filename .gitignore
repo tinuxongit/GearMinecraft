@@ -1,3 +1,6 @@
 /million.exe
 /src/*.exe
 *.bmp
+/web/public/world.wasm
+/web/public/PixelifySans.ttf
+.wrangler/

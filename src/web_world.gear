@@ -1,0 +1,76 @@
+import "palette.gear" as palette
+import "terrain_mesh.gear" as terrain_mesh
+import "world.gear" as world
+
+function push_word(edit out: Bytes, value: Int) {
+    for i in 0..4 {
+        push(edit out, bit_and(shift_right(value, i * 8), 255))
+    }
+}
+
+function send(data: Bytes) {
+    if write_stdout(data) != IoStatus.Ok {
+        set_exit_code(1)
+    }
+}
+
+function send_chunk(land: world.World, x: Int, z: Int) {
+    var mesh = terrain_mesh.ChunkMesh { chunk_x: x, chunk_z: z }
+    terrain_mesh.build(edit mesh, land)
+    var head = Bytes()
+    push_word(edit head, x * terrain_mesh.chunk)
+    push_word(edit head, z * terrain_mesh.chunk)
+    push_word(edit head, mesh.vertices.length)
+    push_word(edit head, mesh.indices.length)
+    send(head)
+    send(mesh.vertices)
+    var order = Bytes()
+    reserve(edit order, mesh.indices.length * 4)
+    for index in mesh.indices {
+        push_word(edit order, index)
+    }
+    send(order)
+}
+
+function send_cubes(land: world.World) {
+    var cubes = Bytes()
+    reserve(edit cubes, (land.solid + land.water) * 8)
+    for y in 0..world.height {
+        for z in 0..world.side {
+            for x in 0..world.side {
+                let block = world.block_at(land, x, y, z)
+                if block != palette.air {
+                    let shade = palette.shade(x, y, z)
+                    push(edit cubes, x)
+                    push(edit cubes, y)
+                    push(edit cubes, z)
+                    push(edit cubes, 0)
+                    for part in palette.color(block) {
+                        push(edit cubes, part * shade / 255)
+                    }
+                    push(edit cubes, 255)
+                }
+            }
+        }
+    }
+    send(cubes)
+}
+
+function main() {
+    var land = world.World {}
+    world.generate(edit land)
+    let across = world.side / terrain_mesh.chunk
+    var head = Bytes()
+    push_word(edit head, world.side)
+    push_word(edit head, world.height)
+    push_word(edit head, land.solid)
+    push_word(edit head, land.water)
+    push_word(edit head, across * across)
+    send(head)
+    for z in 0..across {
+        for x in 0..across {
+            send_chunk(land, x, z)
+        }
+    }
+    send_cubes(land)
+}

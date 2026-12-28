@@ -22,3 +22,5 @@ A world of 256 x 256 columns with 1,096,964 solid blocks. The camera circles it 
 | `stats.gear` | FPS numbers |
 | `overlay.gear` | Text on screen |
 | `bitmap.gear` | BMP files |
+
+See [web.md](web.md) for the browser version.

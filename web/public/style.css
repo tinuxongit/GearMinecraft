@@ -1,0 +1,115 @@
+@font-face {
+    font-family: "Pixelify Sans";
+    src: url("PixelifySans.ttf");
+    font-display: swap;
+}
+
+:root {
+    --ink: #14182b;
+    --paper: #f4ead9;
+    --accent: #f0963e;
+    --sky: #9eb8db;
+    --gap: 12px;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--sky);
+    color: var(--ink);
+    font:
+        18px / 1.3 "Pixelify Sans",
+        system-ui,
+        sans-serif;
+}
+
+canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+}
+
+main,
+nav {
+    position: fixed;
+    left: max(var(--gap), env(safe-area-inset-left));
+}
+
+main {
+    top: max(var(--gap), env(safe-area-inset-top));
+    padding: 10px 14px;
+    background: var(--paper);
+    border: 3px solid var(--ink);
+    pointer-events: none;
+}
+
+h1,
+p,
+dl,
+dd {
+    margin: 0;
+}
+
+h1 {
+    font-size: 24px;
+    line-height: 1.1;
+}
+
+dl {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 2px 16px;
+    margin-top: 6px;
+}
+
+dd {
+    text-align: right;
+    font-family: system-ui, sans-serif;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+nav {
+    right: max(var(--gap), env(safe-area-inset-right));
+    bottom: max(var(--gap), env(safe-area-inset-bottom));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+[hidden] {
+    display: none;
+}
+
+button {
+    min-height: 44px;
+    padding: 0 16px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--paper);
+    border: 3px solid var(--ink);
+    border-radius: 0;
+    cursor: pointer;
+}
+
+button[aria-pressed="true"],
+button:active {
+    background: var(--accent);
+}
+
+button:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
