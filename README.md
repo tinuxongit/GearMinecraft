@@ -19,6 +19,7 @@
   <a href="https://test.commonpowered.com"><b>Live demo</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#performance">Performance</a> ·
+  <a href="#why-it-is-fast">Why it is fast</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#adding-a-world">Adding a world</a> ·
   <a href="ARCHITECTURE.md">Docs</a>
@@ -41,7 +42,6 @@
 
 - Seven worlds between 1M and 100M solid blocks, always drawn in full. No fog, no LOD.
 - Multithreaded generation: up to 16 workers pull 64 × 64 chunks from a shared atomic counter.
-- Buried rock is stored as a range per column, so it costs no meshing and no VRAM.
 - 8 bytes per face, drawn with instancing and grouped by direction to skip whole groups that face away.
 - Baked ambient occlusion and a static shadow map that each chunk is rendered into once.
 - Models are plain text files with shapes, repetition and mirroring.
@@ -99,6 +99,28 @@ Chromium at 1280 × 800 on a desktop GPU, with shadows and textures on.
 - Triangles and draw calls depend on the camera angle.
 
 The **Stats** button on the page shows these numbers for your machine. **Max FPS** measures the frame rate without the display's refresh limit.
+
+## Why it is fast
+
+Gear generates the worlds and builds the mesh. JavaScript only starts the workers and uploads the result.
+
+### What Gear provides
+
+- **Compiled code.** Gear compiles ahead of time to a 110 KB WebAssembly module. Whole numbers and floats become WebAssembly locals, which the browser can keep in CPU registers.
+- **No garbage collector.** Every list and buffer has one owner and is freed when it leaves scope, so generation has no collector pauses.
+- **Reused memory.** Each worker keeps one block volume and one set of face buffers, and refills them for every chunk. Functions change them in place through `edit` parameters.
+- **Compact blocks.** A chunk is one `Bytes` buffer with one byte per block. The six neighbors of a block are at fixed distances in it.
+
+Gear checks every index and every integer overflow, also in this build. The times above include those checks.
+
+### What the generator does
+
+- **Skips buried rock.** Each column stores its solid core as two numbers. The mesher only visits blocks near the surface, so load time follows the visible surface more than the block count. The 50M island has 46 times the blocks of the 1M island and takes 15 times as long on one thread.
+- **Rejects early.** Shapes are cut to their bounding box in each column before any block is tested. The moon only computes blocks as deep as its craters can reach.
+- **Shares noise.** Each corner of the noise grid is computed once per chunk, and the columns between corners interpolate.
+- **Emits visible faces only.** Faces between two blocks never leave the module. The rest take 8 bytes each.
+
+These algorithms cut the 100M world from 13.4 s to 2.4 s on one thread, with identical output. Worker threads bring it down to the load time in the table. [docs/speed.md](docs/speed.md) has the measurements.
 
 ## Architecture
 
