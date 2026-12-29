@@ -8,7 +8,7 @@ These rules work for every island and model.
 - `show_core` writes only the edges of the core that a neighbor can see. Call it before reading cells directly.
 - `open_core` shrinks the core before a shape changes something inside it.
 - Every column has one empty cell above and below, so the six neighbors are at fixed distances and need no bounds checks of our own.
-- `noise.add_smooth` and `noise.look_up` compute each noise corner once per area.
+- `noise.add_smooth` and `Table.look_up` compute each noise corner once per area.
 - `sculpt.gear` cuts each column of blocks with the box of the shape and tests only what is left.
 - `moon.gear` works out how deep the craters of a column can be, and computes only the blocks near the surface. Colors are chosen last, only for blocks that touch air.
 
@@ -40,4 +40,5 @@ These times are from modules that Zig compiled. Gear now writes the module itsel
 | 100M | 2732 ms | 2070 ms | 1198 ms |
 
 - `ground_at` in `moon.gear` takes 38% of the 100M world, because it tests every near crater for each block of the crust.
+- `stamp_column` in `sculpt.gear` writes its point field by field. The same line with vector operators made models 3 to 5% slower.
 - `Int16` for the lists of `volume.gear` changed nothing. The blocks are `Bytes` already.

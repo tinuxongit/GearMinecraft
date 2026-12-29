@@ -9,12 +9,30 @@ let directions = 6
 public struct Part {
     data: Bytes
     count: Int = 0
+
+    private function add_face(edit self, cells: Bytes, outside: Int, across: Int, up: Int, word: Int) {
+        let left = covers(cells, outside - across)
+        let right = covers(cells, outside + across)
+        let below = covers(cells, outside - up)
+        let above = covers(cells, outside + up)
+        let first = occlusion.darkness(left, below, covers(cells, outside - across - up))
+        let second = occlusion.darkness(right, below, covers(cells, outside + across - up))
+        let third = occlusion.darkness(right, above, covers(cells, outside + across + up))
+        let fourth = occlusion.darkness(left, above, covers(cells, outside - across + up))
+        self.data.append_u32_le(word)
+        self.data.append_u32_le(first + second * 4 + third * 16 + fourth * 64)
+        self.count += 1
+    }
 }
 
 public struct Spot {
     x: Int
     z: Int
     far: Int
+
+    private function is_nearer(self, b: Spot) returns Bool {
+        return self.far < b.far
+    }
 }
 
 public struct Piece {
@@ -23,32 +41,76 @@ public struct Piece {
     right: Int = 0
     back: Int = 0
     parts: List[Part]
-}
 
-function pack(piece: Piece, x: Int, y: Int, z: Int, block: Int) returns Int {
-    return x - piece.left + ((z - piece.front) << 6) + (y << 12) + (block << 22)
-}
-
-public function open(edit piece: Piece, side: Int, chunk_x: Int, chunk_z: Int) {
-    piece.left = chunk_x * chunk
-    piece.front = chunk_z * chunk
-    piece.right = min(piece.left + chunk, side)
-    piece.back = min(piece.front + chunk, side)
-    while piece.parts.length < directions {
-        piece.parts.push(Part {})
+    private function pack(self, x: Int, y: Int, z: Int, block: Int) returns Int {
+        return x - self.left + ((z - self.front) << 6) + (y << 12) + (block << 22)
     }
-    for edit part in edit piece.parts {
-        part.data.clear()
-        part.count = 0
+
+    function begin(edit self, side: Int, chunk_x: Int, chunk_z: Int) {
+        self.left = chunk_x * chunk
+        self.front = chunk_z * chunk
+        self.right = min(self.left + chunk, side)
+        self.back = min(self.front + chunk, side)
+        while self.parts.length < directions {
+            self.parts.push(Part {})
+        }
+        for edit part in edit self.parts {
+            part.data.clear()
+            part.count = 0
+        }
+    }
+
+    private function add_column(edit self, land: volume.Volume, x: Int, z: Int, from: Int, to: Int) {
+        let base = land.floor_of(land.column_at(x, z))
+        let east = land.stride
+        let south = land.row
+        for y in from..to {
+            let at = base + y
+            let block = land.cells[at]
+            if block != palette.air {
+                let word = self.pack(x, y, z, block)
+                if land.cells[at + 1] == palette.air {
+                    self.parts[0].add_face(land.cells, at + 1, east, -south, word)
+                }
+                if land.cells[at - 1] == palette.air and y > 0 {
+                    self.parts[1].add_face(land.cells, at - 1, east, south, word)
+                }
+                if land.cells[at + south] == palette.air {
+                    self.parts[2].add_face(land.cells, at + south, east, 1, word)
+                }
+                if land.cells[at - south] == palette.air {
+                    self.parts[3].add_face(land.cells, at - south, -east, 1, word)
+                }
+                if land.cells[at + east] == palette.air {
+                    self.parts[4].add_face(land.cells, at + east, -south, 1, word)
+                }
+                if land.cells[at - east] == palette.air {
+                    self.parts[5].add_face(land.cells, at - east, south, 1, word)
+                }
+            }
+        }
+    }
+
+    function add_surface(edit self, edit land: volume.Volume) {
+        land.show_core(self.area())
+        for z in self.front..self.back {
+            for x in self.left..self.right {
+                let column = land.column_at(x, z)
+                let hidden = land.hidden_span(column)
+                let end = land.tops[column] + 1
+                self.add_column(land, x, z, land.lows[column], min(hidden.from, end))
+                self.add_column(land, x, z, max(land.lows[column], hidden.to), end)
+            }
+        }
+    }
+
+    function area(self) returns volume.Area {
+        return volume.Area { left: self.left, front: self.front, right: self.right, back: self.back }
     }
 }
 
-function is_nearer(a: Spot, b: Spot) returns Bool {
-    return a.far < b.far
-}
-
-public function order(side: Int, edit spots: List[Spot]) {
-    spots.clear()
+public function order(side: Int) returns List[Spot] {
+    var spots = List[Spot]()
     let across = (side + chunk - 1) / chunk
     for z in 0..across {
         for x in 0..across {
@@ -57,74 +119,10 @@ public function order(side: Int, edit spots: List[Spot]) {
             spots.push(Spot { x: x, z: z, far: gap_x * gap_x + gap_z * gap_z })
         }
     }
-    spots.sort(is_nearer)
+    spots.sort(Spot.is_nearer)
+    return spots
 }
 
 function covers(cells: Bytes, at: Int) returns Int {
-    if cells[at] == palette.air {
-        return 0
-    }
-    return 1
-}
-
-function add_face(edit part: Part, cells: Bytes, outside: Int, across: Int, up: Int, word: Int) {
-    let left = covers(cells, outside - across)
-    let right = covers(cells, outside + across)
-    let below = covers(cells, outside - up)
-    let above = covers(cells, outside + up)
-    let first = occlusion.darkness(left, below, covers(cells, outside - across - up))
-    let second = occlusion.darkness(right, below, covers(cells, outside + across - up))
-    let third = occlusion.darkness(right, above, covers(cells, outside + across + up))
-    let fourth = occlusion.darkness(left, above, covers(cells, outside - across + up))
-    part.data.append_u32_le(word)
-    part.data.append_u32_le(first + second * 4 + third * 16 + fourth * 64)
-    part.count += 1
-}
-
-function add_column(edit piece: Piece, land: volume.Volume, x: Int, z: Int, from: Int, to: Int) {
-    let base = volume.floor_of(land, volume.column_at(land, x, z))
-    let east = land.stride
-    let south = land.row
-    for y in from..to {
-        let at = base + y
-        let block = land.cells[at]
-        if block != palette.air {
-            let word = pack(piece, x, y, z, block)
-            if land.cells[at + 1] == palette.air {
-                add_face(edit piece.parts[0], land.cells, at + 1, east, -south, word)
-            }
-            if land.cells[at - 1] == palette.air and y > 0 {
-                add_face(edit piece.parts[1], land.cells, at - 1, east, south, word)
-            }
-            if land.cells[at + south] == palette.air {
-                add_face(edit piece.parts[2], land.cells, at + south, east, 1, word)
-            }
-            if land.cells[at - south] == palette.air {
-                add_face(edit piece.parts[3], land.cells, at - south, -east, 1, word)
-            }
-            if land.cells[at + east] == palette.air {
-                add_face(edit piece.parts[4], land.cells, at + east, -south, 1, word)
-            }
-            if land.cells[at - east] == palette.air {
-                add_face(edit piece.parts[5], land.cells, at - east, south, 1, word)
-            }
-        }
-    }
-}
-
-public function area_of(piece: Piece) returns volume.Area {
-    return volume.Area { left: piece.left, front: piece.front, right: piece.right, back: piece.back }
-}
-
-public function add_surface(edit piece: Piece, edit land: volume.Volume) {
-    volume.show_core(edit land, area_of(piece))
-    for z in piece.front..piece.back {
-        for x in piece.left..piece.right {
-            let column = volume.column_at(land, x, z)
-            let hidden = volume.hidden_span(land, column)
-            let end = land.tops[column] + 1
-            add_column(edit piece, land, x, z, land.lows[column], min(hidden.from, end))
-            add_column(edit piece, land, x, z, max(land.lows[column], hidden.to), end)
-        }
-    }
+    return if cells[at] == palette.air { 0 } else { 1 }
 }

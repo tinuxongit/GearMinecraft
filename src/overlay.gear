@@ -6,35 +6,35 @@ public struct Overlay {
     face: font.Font
     sprites: List[Float]
     lines: List[Text]
+
+    function open(gpu: Gpu, path: Text) returns Overlay fails IoProblem {
+        let data = try read_bytes(path) else (problem) {
+            print("cannot read font", path)
+            fail problem
+        }
+        let face = try font.Font.open(data) else {
+            print("cannot read font", path)
+            fail IoProblem.Failed
+        }
+        let atlas = try gpu_text.Atlas.open(gpu, 512)
+        return Overlay { atlas: move atlas, face: move face }
+    }
+
+    function draw(edit self, edit target: GpuTarget) fails IoProblem {
+        self.sprites.clear()
+        let metrics = self.face.line_metrics(size)
+        var base = margin + metrics.ascent
+        for line in self.lines {
+            let shadow = font.Pen { x: margin + 2, y: base + 2, size: size, color: 0x101420 }
+            let ink = font.Pen { x: margin, y: base, size: size, color: 0xffffff }
+            try self.atlas.add_text(edit self.face, line, shadow, edit self.sprites)
+            try self.atlas.add_text(edit self.face, line, ink, edit self.sprites)
+            base += metrics.height
+        }
+        target.set_texture(self.atlas.texture)
+        target.draw_sprites(self.sprites)
+    }
 }
 
 let size = 34
 let margin = 24
-
-public function open(gpu: Gpu, path: Text) returns Overlay fails IoProblem {
-    let data = try read_bytes(path) else (problem) {
-        print("cannot read font", path)
-        fail problem
-    }
-    let face = try font.Font.open(data) else {
-        print("cannot read font", path)
-        fail IoProblem.Failed
-    }
-    let atlas = try gpu_text.Atlas.open(gpu, 512)
-    return Overlay { atlas: move atlas, face: move face }
-}
-
-public function draw(edit target: GpuTarget, edit overlay: Overlay) fails IoProblem {
-    overlay.sprites.clear()
-    let metrics = overlay.face.line_metrics(size)
-    var base = margin + metrics.ascent
-    for line in overlay.lines {
-        let shadow = font.Pen { x: margin + 2, y: base + 2, size: size, color: 0x101420 }
-        let ink = font.Pen { x: margin, y: base, size: size, color: 0xffffff }
-        try overlay.atlas.add_text(edit overlay.face, line, shadow, edit overlay.sprites)
-        try overlay.atlas.add_text(edit overlay.face, line, ink, edit overlay.sprites)
-        base += metrics.height
-    }
-    target.set_texture(overlay.atlas.texture)
-    target.draw_sprites(overlay.sprites)
-}

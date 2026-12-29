@@ -17,6 +17,176 @@ public struct Volume {
     open_from: List[Int]
     solid: Int = 0
     water: Int = 0
+
+    function reset(edit self, left: Int, front: Int, size: Int, height: Int, core: Int) {
+        self.left = left
+        self.front = front
+        self.size = size
+        self.height = height
+        self.stride = height + 2
+        self.row = self.stride * size
+        self.core = core
+        self.cells.fill(self.row * size, palette.air)
+        self.core_from.fill(size * size, 0)
+        self.core_to.fill(size * size, 0)
+        self.lows.fill(size * size, height)
+        self.tops.fill(size * size, -1)
+    }
+
+    function has_column(self, x: Int, z: Int) returns Bool {
+        let across = x - self.left
+        let along = z - self.front
+        return across >= 0 and along >= 0 and across < self.size and along < self.size
+    }
+
+    function column_at(self, x: Int, z: Int) returns Int {
+        return (z - self.front) * self.size + x - self.left
+    }
+
+    function floor_of(self, column: Int) returns Int {
+        return column * self.stride + 1
+    }
+
+    function block_at(self, x: Int, y: Int, z: Int) returns Int {
+        if y < 0 or y >= self.height or not self.has_column(x, z) {
+            return palette.air
+        }
+        let column = self.column_at(x, z)
+        if y >= self.core_from[column] and y < self.core_to[column] {
+            return self.core
+        }
+        return self.cells[self.floor_of(column) + y]
+    }
+
+    function extend(edit self, column: Int, low: Int, top: Int) {
+        self.lows[column] = min(self.lows[column], low)
+        self.tops[column] = max(self.tops[column], top)
+    }
+
+    function put(edit self, x: Int, y: Int, z: Int, block: Int) {
+        if y < 0 or y >= self.height or not self.has_column(x, z) {
+            return
+        }
+        let column = self.column_at(x, z)
+        self.cells[self.floor_of(column) + y] = block
+        if block != palette.air {
+            self.extend(column, y, y)
+        }
+    }
+
+    function set_core(edit self, x: Int, z: Int, from: Int, to: Int) {
+        let column = self.column_at(x, z)
+        self.core_from[column] = from
+        self.core_to[column] = to
+        if to > from {
+            self.extend(column, from, to - 1)
+        }
+    }
+
+    function hidden_span(self, column: Int) returns Span {
+        let beside = [column - 1, column + 1, column - self.size, column + self.size]
+        var from = self.core_from[column] + 1
+        var to = self.core_to[column] - 1
+        if from == 1 {
+            from = 0
+        }
+        for other in beside {
+            from = max(from, self.core_from[other])
+            to = min(to, self.core_to[other])
+        }
+        return Span { from: from, to: max(from, to) }
+    }
+
+    private function fill_core(edit self, column: Int, from: Int, to: Int) {
+        let base = self.floor_of(column)
+        for at in base + from..base + to {
+            self.cells[at] = self.core
+        }
+    }
+
+    function is_open(self, at: Int) returns Bool {
+        for step in [1, self.stride, self.row] {
+            if self.cells[at - step] == palette.air or self.cells[at + step] == palette.air {
+                return true
+            }
+        }
+        return false
+    }
+
+    function open_core(edit self, column: Int, from: Int, to: Int) {
+        let core_from = self.core_from[column]
+        let core_to = self.core_to[column]
+        if core_from >= core_to or from >= core_to or to <= core_from {
+            return
+        }
+        if from - core_from < core_to - to {
+            self.fill_core(column, core_from, min(to, core_to))
+            self.core_from[column] = min(to, core_to)
+        } else {
+            self.fill_core(column, max(from, core_from), core_to)
+            self.core_to[column] = max(from, core_from)
+        }
+    }
+
+    function show_core(edit self, area: Area) {
+        let size = self.size
+        self.open_to.fill(size * size, 0)
+        self.open_from.fill(size * size, self.height)
+        for z in area.front..area.back {
+            for x in area.left..area.right {
+                let column = self.column_at(x, z)
+                let hidden = self.hidden_span(column)
+                var to = hidden.from + 1
+                var from = hidden.to - 1
+                if hidden.from == hidden.to {
+                    to = self.height
+                    from = 0
+                }
+                for middle in [column - size, column, column + size] {
+                    for near in middle - 1..middle + 2 {
+                        self.open_to[near] = max(self.open_to[near], to)
+                        self.open_from[near] = min(self.open_from[near], from)
+                    }
+                }
+            }
+        }
+        for column in 0..size * size {
+            let from = self.core_from[column]
+            let to = self.core_to[column]
+            if to > from {
+                let middle = clamp(self.open_to[column], from, to)
+                self.fill_core(column, from, middle)
+                self.fill_core(column, clamp(self.open_from[column], middle, to), to)
+            }
+        }
+    }
+
+    private function count_cells(edit self, column: Int, from: Int, to: Int) {
+        let base = self.floor_of(column)
+        for at in base + from..base + to {
+            let block = self.cells[at]
+            if block == palette.water {
+                self.water += 1
+            } else if block != palette.air {
+                self.solid += 1
+            }
+        }
+    }
+
+    function count_blocks(edit self, area: Area) {
+        self.solid = 0
+        self.water = 0
+        for z in area.front..area.back {
+            for x in area.left..area.right {
+                let column = self.column_at(x, z)
+                let core_from = self.core_from[column]
+                let core_to = self.core_to[column]
+                self.solid += core_to - core_from
+                self.count_cells(column, self.lows[column], core_from)
+                self.count_cells(column, max(self.lows[column], core_to), self.tops[column] + 1)
+            }
+        }
+    }
 }
 
 public struct Span {
@@ -29,176 +199,4 @@ public struct Area {
     front: Int
     right: Int
     back: Int
-}
-
-public function reset(edit volume: Volume, left: Int, front: Int, size: Int, height: Int, core: Int) {
-    volume.left = left
-    volume.front = front
-    volume.size = size
-    volume.height = height
-    volume.stride = height + 2
-    volume.row = volume.stride * size
-    volume.core = core
-    volume.cells.fill(volume.row * size, palette.air)
-    volume.core_from.fill(size * size, 0)
-    volume.core_to.fill(size * size, 0)
-    volume.lows.fill(size * size, height)
-    volume.tops.fill(size * size, -1)
-}
-
-public function has_column(volume: Volume, x: Int, z: Int) returns Bool {
-    let across = x - volume.left
-    let along = z - volume.front
-    return across >= 0 and along >= 0 and across < volume.size and along < volume.size
-}
-
-public function column_at(volume: Volume, x: Int, z: Int) returns Int {
-    return (z - volume.front) * volume.size + x - volume.left
-}
-
-public function floor_of(volume: Volume, column: Int) returns Int {
-    return column * volume.stride + 1
-}
-
-public function block_at(volume: Volume, x: Int, y: Int, z: Int) returns Int {
-    if y < 0 or y >= volume.height or not has_column(volume, x, z) {
-        return palette.air
-    }
-    let column = column_at(volume, x, z)
-    if y >= volume.core_from[column] and y < volume.core_to[column] {
-        return volume.core
-    }
-    return volume.cells[floor_of(volume, column) + y]
-}
-
-public function extend(edit volume: Volume, column: Int, low: Int, top: Int) {
-    volume.lows[column] = min(volume.lows[column], low)
-    volume.tops[column] = max(volume.tops[column], top)
-}
-
-public function put(edit volume: Volume, x: Int, y: Int, z: Int, block: Int) {
-    if y < 0 or y >= volume.height or not has_column(volume, x, z) {
-        return
-    }
-    let column = column_at(volume, x, z)
-    volume.cells[floor_of(volume, column) + y] = block
-    if block != palette.air {
-        extend(edit volume, column, y, y)
-    }
-}
-
-public function set_core(edit volume: Volume, x: Int, z: Int, from: Int, to: Int) {
-    let column = column_at(volume, x, z)
-    volume.core_from[column] = from
-    volume.core_to[column] = to
-    if to > from {
-        extend(edit volume, column, from, to - 1)
-    }
-}
-
-public function hidden_span(volume: Volume, column: Int) returns Span {
-    let beside = [column - 1, column + 1, column - volume.size, column + volume.size]
-    var from = volume.core_from[column] + 1
-    var to = volume.core_to[column] - 1
-    if from == 1 {
-        from = 0
-    }
-    for other in beside {
-        from = max(from, volume.core_from[other])
-        to = min(to, volume.core_to[other])
-    }
-    return Span { from: from, to: max(from, to) }
-}
-
-function fill_core(edit volume: Volume, column: Int, from: Int, to: Int) {
-    let base = floor_of(volume, column)
-    for at in base + from..base + to {
-        volume.cells[at] = volume.core
-    }
-}
-
-public function is_open(volume: Volume, at: Int) returns Bool {
-    for step in [1, volume.stride, volume.row] {
-        if volume.cells[at - step] == palette.air or volume.cells[at + step] == palette.air {
-            return true
-        }
-    }
-    return false
-}
-
-public function open_core(edit volume: Volume, column: Int, from: Int, to: Int) {
-    let core_from = volume.core_from[column]
-    let core_to = volume.core_to[column]
-    if core_from >= core_to or from >= core_to or to <= core_from {
-        return
-    }
-    if from - core_from < core_to - to {
-        fill_core(edit volume, column, core_from, min(to, core_to))
-        volume.core_from[column] = min(to, core_to)
-    } else {
-        fill_core(edit volume, column, max(from, core_from), core_to)
-        volume.core_to[column] = max(from, core_from)
-    }
-}
-
-public function show_core(edit volume: Volume, area: Area) {
-    let size = volume.size
-    volume.open_to.fill(size * size, 0)
-    volume.open_from.fill(size * size, volume.height)
-    for z in area.front..area.back {
-        for x in area.left..area.right {
-            let column = column_at(volume, x, z)
-            let hidden = hidden_span(volume, column)
-            var to = hidden.from + 1
-            var from = hidden.to - 1
-            if hidden.from == hidden.to {
-                to = volume.height
-                from = 0
-            }
-            for middle in [column - size, column, column + size] {
-                for near in middle - 1..middle + 2 {
-                    volume.open_to[near] = max(volume.open_to[near], to)
-                    volume.open_from[near] = min(volume.open_from[near], from)
-                }
-            }
-        }
-    }
-    for column in 0..size * size {
-        let from = volume.core_from[column]
-        let to = volume.core_to[column]
-        if to > from {
-            let middle = clamp(volume.open_to[column], from, to)
-            fill_core(edit volume, column, from, middle)
-            fill_core(edit volume, column, clamp(volume.open_from[column], middle, to), to)
-        }
-    }
-}
-
-function count_cells(edit volume: Volume, column: Int, from: Int, to: Int) {
-    let base = floor_of(volume, column)
-    for at in base + from..base + to {
-        let block = volume.cells[at]
-        if block == palette.water {
-            volume.water += 1
-        } else {
-            if block != palette.air {
-                volume.solid += 1
-            }
-        }
-    }
-}
-
-public function count_blocks(edit volume: Volume, area: Area) {
-    volume.solid = 0
-    volume.water = 0
-    for z in area.front..area.back {
-        for x in area.left..area.right {
-            let column = column_at(volume, x, z)
-            let core_from = volume.core_from[column]
-            let core_to = volume.core_to[column]
-            volume.solid += core_to - core_from
-            count_cells(edit volume, column, volume.lows[column], core_from)
-            count_cells(edit volume, column, max(volume.lows[column], core_to), volume.tops[column] + 1)
-        }
-    }
 }

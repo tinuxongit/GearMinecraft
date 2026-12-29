@@ -17,6 +17,14 @@ public let largest = 900.0
 public struct Crater {
     at: shape.Vec
     radius: Float
+
+    private function dip(self) returns Float {
+        return min(self.radius * 0.3, 14.0)
+    }
+
+    private function lift(self) returns Float {
+        return min(self.radius * 0.12, 5.0)
+    }
 }
 
 public struct Moon {
@@ -24,6 +32,164 @@ public struct Moon {
     radius: Float = 0.0
     craters: List[Crater]
     tones: List[noise.Table]
+
+    function add_crater(edit self, direction: shape.Vec, radius: Float) {
+        let way = direction.unit()
+        self.craters.push(Crater { at: way * self.radius, radius: radius })
+    }
+
+    function scatter_craters(edit self, count: Int, clear_top: Float) {
+        for i in 0..count {
+            let y = chance(i, 1) * 2.0 - 1.0
+            let angle = chance(i, 2) * 6.2831855
+            let flat = sqrt(max(1.0 - y * y, 0.0))
+            let size = chance(i, 3)
+            let radius = 6.0 + 48.0 * size * size * size
+            let way = shape.Vec { x: cos(angle) * flat, y: y, z: sin(angle) * flat }
+            let from_top = sqrt(max(2.0 - 2.0 * y, 0.0)) * self.radius
+            if from_top > clear_top + radius * rim_end {
+                self.add_crater(way, radius)
+            }
+        }
+    }
+
+    function stand(self, way: shape.Vec, spin: Float, sink: Float) returns shape.Frame {
+        let up = way.unit()
+        let start = up.cross(shape.Vec { x: sin(spin * shape.degree), y: 0.001, z: cos(spin * shape.degree) }).unit()
+        return shape.Frame { at: self.center + up * (self.radius - sink), right: start, up: up, ahead: start.cross(up) }
+    }
+
+    function prepare_tones(edit self) {
+        self.tones.clear()
+        for seed in 21..24 {
+            self.tones.push(noise.Table.new(tone_origin + Int(self.radius + rise) + 1, tone_size, seed))
+        }
+    }
+
+    private function slip(self) returns Float {
+        return crust * self.radius / (self.radius - crust - 1.0) + 1.0
+    }
+
+    private function near_craters(self, land: volume.Volume, edit near: List[Crater]) {
+        near.clear()
+        let half = Float(land.size) / 2.0
+        let x = Float(land.left) + half - self.center.x
+        let z = Float(land.front) + half - self.center.z
+        for crater in self.craters {
+            let reach = crater.radius * rim_end + half + self.slip()
+            if abs(crater.at.x - x) < reach and abs(crater.at.z - z) < reach {
+                near.push(crater)
+            }
+        }
+    }
+
+    private function patch(self, p: shape.Vec) returns Int {
+        let x = Int(p.x) + tone_origin
+        let y = Int(p.y) + tone_origin
+        let z = Int(p.z) + tone_origin
+        let mixed = self.tones[0].look_up(x, y) + self.tones[1].look_up(y, z) + self.tones[2].look_up(z, x)
+        if mixed > 1.75 {
+            return palette.moon_dark
+        }
+        if mixed < 1.05 {
+            return palette.moon_light
+        }
+        return palette.moon
+    }
+
+    private function arc_between(self, flat: Float, height: Float, distance: Float) returns Float {
+        let start = sqrt(flat)
+        let end = min(start * self.radius / distance, self.radius)
+        let across = end - start
+        let up = height_at(self.radius, end * end) - height
+        return sqrt(across * across + up * up)
+    }
+
+    private function solid_half(self, close: Close, flat: Float) returns Float {
+        return max(height_at(self.radius + close.lowest - skin - margin, flat) - 1.0, 0.0)
+    }
+
+    private function fill_crust(self, edit land: volume.Volume, close: Close, column: Int, across: Float, along: Float, from: Int, to: Int) {
+        let base = land.floor_of(column)
+        var low = to
+        var top = -1
+        for y in from..to {
+            let up = Float(y) + 0.5 - self.center.y
+            let distance = sqrt(across * across + up * up + along * along)
+            var ground = Ground { shift: 0.0, tone: 0 }
+            if close.craters.length > 0 {
+                let grow = self.radius / max(distance, 1.0)
+                ground = ground_at(close.craters, shape.Vec { x: across, y: up, z: along } * grow)
+            }
+            let deep = self.radius + ground.shift - distance
+            if deep >= 0.0 {
+                land.cells[base + y] = if deep >= skin { palette.moon_deep } else if ground.tone == palette.air { unpainted } else { ground.tone }
+                low = min(low, y)
+                top = y
+            }
+        }
+        if top >= low {
+            land.extend(column, low, top)
+        }
+    }
+
+    function generate(self, edit land: volume.Volume) {
+        var near = List[Crater]()
+        var close = Close {}
+        self.near_craters(land, edit near)
+        let middle = self.center.y
+        let outer = self.radius + rise
+        let inner = self.radius - crust - 1.0
+        var row = List[Crater]()
+        for z in land.front..land.front + land.size {
+            let along = Float(z) + 0.5 - self.center.z
+            find_row(near, along, self.slip(), edit row)
+            for x in land.left..land.left + land.size {
+                let across = Float(x) + 0.5 - self.center.x
+                let flat = across * across + along * along
+                if flat < outer * outer {
+                    let column = land.column_at(x, z)
+                    let height = height_at(self.radius, flat)
+                    let slide = max(self.arc_between(flat, height, inner), self.arc_between(flat, height, outer)) + margin
+                    close.find(row, shape.Vec { x: across, y: -height, z: along }, slide)
+                    let below = self.solid_half(close, flat)
+                    let from = clamp(Int(ceil(middle - below)), 0, land.height)
+                    let low = clamp(Int(floor(middle - height_at(self.radius + close.highest + margin, flat))), 0, from)
+                    self.fill_crust(edit land, close, column, across, along, low, from)
+                    close.find(row, shape.Vec { x: across, y: height, z: along }, slide)
+                    let above = self.solid_half(close, flat)
+                    let to = clamp(Int(floor(middle + above)), 0, land.height)
+                    let high = clamp(Int(ceil(middle + height_at(self.radius + close.highest + margin, flat))), to, land.height)
+                    self.fill_crust(edit land, close, column, across, along, to, high)
+                    land.set_core(x, z, from, max(from, to))
+                }
+            }
+        }
+    }
+
+    private function paint_cells(self, edit land: volume.Volume, x: Int, z: Int, from: Int, to: Int) {
+        let base = land.floor_of(land.column_at(x, z))
+        for y in from..to {
+            if land.cells[base + y] == unpainted {
+                land.cells[base + y] = if land.is_open(base + y) {
+                    self.patch(shape.Vec { x: Float(x) + 0.5, y: Float(y) + 0.5, z: Float(z) + 0.5 } - self.center)
+                } else {
+                    palette.moon
+                }
+            }
+        }
+    }
+
+    function paint(self, edit land: volume.Volume, area: volume.Area) {
+        for z in area.front..area.back {
+            for x in area.left..area.right {
+                let column = land.column_at(x, z)
+                let low = land.lows[column]
+                self.paint_cells(edit land, x, z, low, land.core_from[column])
+                self.paint_cells(edit land, x, z, max(low, land.core_to[column]), land.tops[column] + 1)
+            }
+        }
+    }
 }
 
 struct Ground {
@@ -35,65 +201,21 @@ function chance(index: Int, part: Int) returns Float {
     return Float(palette.hash(index, part, 5) % 65536) / 65536.0
 }
 
-public function add_crater(edit moon: Moon, direction: shape.Vec, radius: Float) {
-    let way = shape.unit(direction)
-    moon.craters.push(Crater { at: shape.Vec { x: way.x * moon.radius, y: way.y * moon.radius, z: way.z * moon.radius }, radius: radius })
-}
-
-public function scatter_craters(edit moon: Moon, count: Int, clear_top: Float) {
-    for i in 0..count {
-        let y = chance(i, 1) * 2.0 - 1.0
-        let angle = chance(i, 2) * 6.2831855
-        let flat = sqrt(max(1.0 - y * y, 0.0))
-        let size = chance(i, 3)
-        let radius = 6.0 + 48.0 * size * size * size
-        let way = shape.Vec { x: cos(angle) * flat, y: y, z: sin(angle) * flat }
-        let from_top = sqrt(max(2.0 - 2.0 * y, 0.0)) * moon.radius
-        if from_top > clear_top + radius * rim_end {
-            add_crater(edit moon, way, radius)
-        }
-    }
-}
-
-public function prepare_tones(edit moon: Moon) {
-    moon.tones.clear()
-    for seed in 21..24 {
-        moon.tones.push(noise.make_table(tone_origin + Int(moon.radius + rise) + 1, tone_size, seed))
-    }
-}
-
-function slip(moon: Moon) returns Float {
-    return crust * moon.radius / (moon.radius - crust - 1.0) + 1.0
-}
-
-function near_craters(moon: Moon, land: volume.Volume, edit near: List[Crater]) {
-    near.clear()
-    let half = Float(land.size) / 2.0
-    let x = Float(land.left) + half - moon.center.x
-    let z = Float(land.front) + half - moon.center.z
-    for crater in moon.craters {
-        let reach = crater.radius * rim_end + half + slip(moon)
-        if abs(crater.at.x - x) < reach and abs(crater.at.z - z) < reach {
-            near.push(crater)
-        }
-    }
-}
-
 function ground_at(near: List[Crater], p: shape.Vec) returns Ground {
     var shift = 0.0
     var tone = 0
     for crater in near {
-        let gap = shape.Vec { x: p.x - crater.at.x, y: p.y - crater.at.y, z: p.z - crater.at.z }
-        let far = shape.dot(gap, gap)
+        let gap = p - crater.at
+        let far = gap.dot(gap)
         let edge = crater.radius * rim_end
         if far < edge * edge {
             let part = sqrt(far) / crater.radius
             if part < bowl_end {
-                shift -= dip_of(crater.radius) * bowl(part)
+                shift -= crater.dip() * bowl(part)
                 tone = palette.moon_dark
             } else {
                 let bump = 1.0 - abs(part - 1.05) / 0.35
-                shift += lift_of(crater.radius) * max(bump, 0.0)
+                shift += crater.lift() * max(bump, 0.0)
                 tone = palette.moon_light
             }
         }
@@ -101,39 +223,37 @@ function ground_at(near: List[Crater], p: shape.Vec) returns Ground {
     return Ground { shift: clamp(shift, -crust + 4.0, rise - 1.0), tone: tone }
 }
 
-function patch(moon: Moon, p: shape.Vec) returns Int {
-    let x = Int(p.x) + tone_origin
-    let y = Int(p.y) + tone_origin
-    let z = Int(p.z) + tone_origin
-    let mixed = noise.look_up(moon.tones[0], x, y) + noise.look_up(moon.tones[1], y, z) + noise.look_up(moon.tones[2], z, x)
-    if mixed > 1.75 {
-        return palette.moon_dark
-    }
-    if mixed < 1.05 {
-        return palette.moon_light
-    }
-    return palette.moon
-}
-
 struct Close {
     craters: List[Crater]
     lowest: Float = 0.0
     highest: Float = 0.0
-}
 
-struct Column {
-    across: Float
-    along: Float
-    height: Float
-    slide: Float
-}
-
-function dip_of(radius: Float) returns Float {
-    return min(radius * 0.3, 14.0)
-}
-
-function lift_of(radius: Float) returns Float {
-    return min(radius * 0.12, 5.0)
+    function find(edit self, near: List[Crater], spot: shape.Vec, slide: Float) {
+        self.craters.clear()
+        self.lowest = 0.0
+        self.highest = 0.0
+        for crater in near {
+            let gap = crater.at - spot
+            let far = gap.dot(gap)
+            let reach = crater.radius * rim_end + slide
+            if far < reach * reach {
+                self.craters.push(crater)
+                let distance = sqrt(far)
+                let least = max(distance - slide, 0.0) / crater.radius
+                let most = (distance + slide) / crater.radius
+                if least < bowl_end {
+                    self.lowest -= crater.dip() * bowl(least)
+                }
+                if most < bowl_end {
+                    self.highest -= crater.dip() * bowl(most)
+                } else {
+                    self.highest += crater.lift()
+                }
+            }
+        }
+        self.lowest = clamp(self.lowest, 4.0 - crust, rise - 1.0)
+        self.highest = clamp(self.highest, 4.0 - crust, rise - 1.0)
+    }
 }
 
 function bowl(part: Float) returns Float {
@@ -149,136 +269,6 @@ function find_row(near: List[Crater], along: Float, slide: Float, edit row: List
     }
 }
 
-function find_close(near: List[Crater], spot: Column, edit close: Close) {
-    close.craters.clear()
-    close.lowest = 0.0
-    close.highest = 0.0
-    for crater in near {
-        let x = crater.at.x - spot.across
-        let y = crater.at.y - spot.height
-        let z = crater.at.z - spot.along
-        let far = x * x + y * y + z * z
-        let reach = crater.radius * rim_end + spot.slide
-        if far < reach * reach {
-            close.craters.push(crater)
-            let distance = sqrt(far)
-            let least = max(distance - spot.slide, 0.0) / crater.radius
-            let most = (distance + spot.slide) / crater.radius
-            if least < bowl_end {
-                close.lowest -= dip_of(crater.radius) * bowl(least)
-            }
-            if most < bowl_end {
-                close.highest -= dip_of(crater.radius) * bowl(most)
-            } else {
-                close.highest += lift_of(crater.radius)
-            }
-        }
-    }
-    close.lowest = clamp(close.lowest, 4.0 - crust, rise - 1.0)
-    close.highest = clamp(close.highest, 4.0 - crust, rise - 1.0)
-}
-
-function arc_between(moon: Moon, flat: Float, height: Float, distance: Float) returns Float {
-    let start = sqrt(flat)
-    let end = min(start * moon.radius / distance, moon.radius)
-    let across = end - start
-    let up = height_at(moon.radius, end * end) - height
-    return sqrt(across * across + up * up)
-}
-
 function height_at(radius: Float, flat: Float) returns Float {
     return sqrt(max(radius * radius - flat, 0.0))
-}
-
-function solid_half(moon: Moon, close: Close, flat: Float) returns Float {
-    return max(height_at(moon.radius + close.lowest - skin - margin, flat) - 1.0, 0.0)
-}
-
-function fill_crust(edit land: volume.Volume, moon: Moon, close: Close, column: Int, across: Float, along: Float, from: Int, to: Int) {
-    let base = volume.floor_of(land, column)
-    var low = to
-    var top = -1
-    for y in from..to {
-        let up = Float(y) + 0.5 - moon.center.y
-        let distance = sqrt(across * across + up * up + along * along)
-        var ground = Ground { shift: 0.0, tone: 0 }
-        if close.craters.length > 0 {
-            let grow = moon.radius / max(distance, 1.0)
-            ground = ground_at(close.craters, shape.Vec { x: across * grow, y: up * grow, z: along * grow })
-        }
-        let deep = moon.radius + ground.shift - distance
-        if deep >= 0.0 {
-            var block = palette.moon_deep
-            if deep < skin {
-                block = ground.tone
-                if block == palette.air {
-                    block = unpainted
-                }
-            }
-            land.cells[base + y] = block
-            low = min(low, y)
-            top = y
-        }
-    }
-    if top >= low {
-        volume.extend(edit land, column, low, top)
-    }
-}
-
-public function generate(edit land: volume.Volume, moon: Moon) {
-    var near = List[Crater]()
-    var close = Close {}
-    near_craters(moon, land, edit near)
-    let middle = moon.center.y
-    let outer = moon.radius + rise
-    let inner = moon.radius - crust - 1.0
-    var row = List[Crater]()
-    for z in land.front..land.front + land.size {
-        let along = Float(z) + 0.5 - moon.center.z
-        find_row(near, along, slip(moon), edit row)
-        for x in land.left..land.left + land.size {
-            let across = Float(x) + 0.5 - moon.center.x
-            let flat = across * across + along * along
-            if flat < outer * outer {
-                let column = volume.column_at(land, x, z)
-                let height = height_at(moon.radius, flat)
-                let slide = max(arc_between(moon, flat, height, inner), arc_between(moon, flat, height, outer)) + margin
-                find_close(row, Column { across: across, along: along, height: -height, slide: slide }, edit close)
-                let below = solid_half(moon, close, flat)
-                let from = clamp(Int(ceil(middle - below)), 0, land.height)
-                let low = clamp(Int(floor(middle - height_at(moon.radius + close.highest + margin, flat))), 0, from)
-                fill_crust(edit land, moon, close, column, across, along, low, from)
-                find_close(row, Column { across: across, along: along, height: height, slide: slide }, edit close)
-                let above = solid_half(moon, close, flat)
-                let to = clamp(Int(floor(middle + above)), 0, land.height)
-                let high = clamp(Int(ceil(middle + height_at(moon.radius + close.highest + margin, flat))), to, land.height)
-                fill_crust(edit land, moon, close, column, across, along, to, high)
-                volume.set_core(edit land, x, z, from, max(from, to))
-            }
-        }
-    }
-}
-
-function paint_cells(edit land: volume.Volume, moon: Moon, x: Int, z: Int, from: Int, to: Int) {
-    let base = volume.floor_of(land, volume.column_at(land, x, z))
-    for y in from..to {
-        if land.cells[base + y] == unpainted {
-            var block = palette.moon
-            if volume.is_open(land, base + y) {
-                block = patch(moon, shape.Vec { x: Float(x) + 0.5 - moon.center.x, y: Float(y) + 0.5 - moon.center.y, z: Float(z) + 0.5 - moon.center.z })
-            }
-            land.cells[base + y] = block
-        }
-    }
-}
-
-public function paint(edit land: volume.Volume, moon: Moon, area: volume.Area) {
-    for z in area.front..area.back {
-        for x in area.left..area.right {
-            let column = volume.column_at(land, x, z)
-            let low = land.lows[column]
-            paint_cells(edit land, moon, x, z, low, land.core_from[column])
-            paint_cells(edit land, moon, x, z, max(low, land.core_to[column]), land.tops[column] + 1)
-        }
-    }
 }

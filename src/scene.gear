@@ -23,6 +23,79 @@ public struct Scene {
     cubes: GpuBuffer
     surface_triangles: Int = 0
     cube_triangles: Int = 0
+
+    function open(gpu: Gpu, land: volume.Volume) returns Scene fails IoProblem {
+        let grain = try upload_grain(gpu)
+        var scene = Scene { grain: move grain }
+        try scene.upload_surface(gpu, land)
+        try scene.upload_every_cube(gpu, land)
+        return scene
+    }
+
+    private function upload_surface(edit self, gpu: Gpu, land: volume.Volume) fails IoProblem {
+        var meshes = List[terrain_mesh.ChunkMesh]()
+        let across = island.side / terrain_mesh.chunk
+        for z in 0..across {
+            for x in 0..across {
+                meshes.push(terrain_mesh.ChunkMesh { chunk_x: x, chunk_z: z })
+            }
+        }
+        meshes.parallel_each(terrain_mesh.ChunkMesh.build, land)
+        for mesh in meshes {
+            let buffer = try gpu.upload_packed(mesh.vertices, mesh.indices)
+            self.surface_triangles += mesh.faces * 2
+            self.pieces.push(Piece { x: Float(mesh.chunk_x * terrain_mesh.chunk), z: Float(mesh.chunk_z * terrain_mesh.chunk), buffer: move buffer })
+        }
+    }
+
+    private function upload_every_cube(edit self, gpu: Gpu, land: volume.Volume) fails IoProblem {
+        self.cube = try upload_cube(gpu)
+        let total = land.solid + land.water
+        var instances = List[Float]()
+        instances.reserve(total * 20)
+        for y in 0..island.height {
+            for z in 0..island.side {
+                for x in 0..island.side {
+                    let block = land.block_at(x, y, z)
+                    if block != palette.air {
+                        let place = orbit.place(Float(x), Float(y), Float(z))
+                        for value in place {
+                            instances.push(value)
+                        }
+                        let tint = palette.color(block)
+                        let shade = palette.shade(x, y, z)
+                        for part in tint {
+                            instances.push(Float(part * shade) / 65025.0)
+                        }
+                        instances.push(1.0)
+                    }
+                }
+            }
+        }
+        self.cube_triangles = total * 12
+        self.cubes = try gpu.upload_instances(instances)
+    }
+
+    function triangles(self, mode: Mode) returns Int {
+        if mode == Mode.Surface {
+            return self.surface_triangles
+        }
+        return self.cube_triangles
+    }
+
+    function draw(self, edit target: GpuTarget, camera: orbit.Orbit, mode: Mode) {
+        target.set_camera(camera.view(), camera.projection())
+        target.set_culling(true)
+        target.set_light(0.5, 1.0, 0.25, 0.5)
+        target.set_texture(self.grain)
+        if mode == Mode.EveryCube {
+            target.draw_instances(self.cube, self.cubes, orbit.place(0.0, 0.0, 0.0))
+            return
+        }
+        for piece in self.pieces {
+            target.draw_triangles(piece.buffer, orbit.place(piece.x, 0.0, piece.z))
+        }
+    }
 }
 
 function upload_grain(gpu: Gpu) returns GpuTexture fails IoProblem {
@@ -43,29 +116,13 @@ function upload_grain(gpu: Gpu) returns GpuTexture fails IoProblem {
     return gpu.create_texture(size, size, 1, pixels, GpuFilter.NearestMipmap, GpuWrap.Repeat)
 }
 
-function upload_surface(gpu: Gpu, land: volume.Volume, edit scene: Scene) fails IoProblem {
-    var meshes = List[terrain_mesh.ChunkMesh]()
-    let across = island.side / terrain_mesh.chunk
-    for z in 0..across {
-        for x in 0..across {
-            meshes.push(terrain_mesh.ChunkMesh { chunk_x: x, chunk_z: z })
-        }
-    }
-    meshes.parallel_each(terrain_mesh.build, land)
-    for mesh in meshes {
-        let buffer = try gpu.upload_packed(mesh.vertices, mesh.indices)
-        scene.surface_triangles += mesh.faces * 2
-        scene.pieces.push(Piece { x: Float(mesh.chunk_x * terrain_mesh.chunk), z: Float(mesh.chunk_z * terrain_mesh.chunk), buffer: move buffer })
-    }
-}
-
 function upload_cube(gpu: Gpu) returns GpuBuffer fails IoProblem {
     var vertices = List[Float]()
     var indices = List[Int]()
     for i in 0..faces.count {
         let shape = faces.face(i)
         for corner in 0..4 {
-            let at = faces.corner_at(shape, corner)
+            let at = shape.corner_at(corner)
             let values = [Float(at.x), Float(at.y), Float(at.z), Float(faces.right(corner)), Float(1 - faces.top(corner)), 0.0, 1.0, 1.0, 1.0, 1.0]
             for value in values {
                 vertices.push(value)
@@ -74,59 +131,4 @@ function upload_cube(gpu: Gpu) returns GpuBuffer fails IoProblem {
         faces.push_quad(edit indices, i * 4, false)
     }
     return gpu.upload_mesh(vertices, indices)
-}
-
-function upload_every_cube(gpu: Gpu, land: volume.Volume, edit scene: Scene) fails IoProblem {
-    scene.cube = try upload_cube(gpu)
-    let total = land.solid + land.water
-    var instances = List[Float]()
-    instances.reserve(total * 20)
-    for y in 0..island.height {
-        for z in 0..island.side {
-            for x in 0..island.side {
-                let block = volume.block_at(land, x, y, z)
-                if block != palette.air {
-                    let place = orbit.place(Float(x), Float(y), Float(z))
-                    for value in place {
-                        instances.push(value)
-                    }
-                    let tint = palette.color(block)
-                    let shade = palette.shade(x, y, z)
-                    for part in tint {
-                        instances.push(Float(part * shade) / 65025.0)
-                    }
-                    instances.push(1.0)
-                }
-            }
-        }
-    }
-    scene.cube_triangles = total * 12
-    scene.cubes = try gpu.upload_instances(instances)
-}
-
-public function load(gpu: Gpu, land: volume.Volume, edit scene: Scene) fails IoProblem {
-    scene.grain = try upload_grain(gpu)
-    try upload_surface(gpu, land, edit scene)
-    return upload_every_cube(gpu, land, edit scene)
-}
-
-public function triangles(scene: Scene, mode: Mode) returns Int {
-    if mode == Mode.Surface {
-        return scene.surface_triangles
-    }
-    return scene.cube_triangles
-}
-
-public function draw(edit target: GpuTarget, scene: Scene, camera: orbit.Orbit, mode: Mode) {
-    target.set_camera(orbit.view(camera), orbit.projection(camera))
-    target.set_culling(true)
-    target.set_light(0.5, 1.0, 0.25, 0.5)
-    target.set_texture(scene.grain)
-    if mode == Mode.EveryCube {
-        target.draw_instances(scene.cube, scene.cubes, orbit.place(0.0, 0.0, 0.0))
-        return
-    }
-    for piece in scene.pieces {
-        target.draw_triangles(piece.buffer, orbit.place(piece.x, 0.0, piece.z))
-    }
 }

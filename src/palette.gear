@@ -87,10 +87,7 @@ public function color(block: Int) returns [3]Int {
 }
 
 public function glow(block: Int) returns Int {
-    if block == lamp or block == glow_ice {
-        return 255
-    }
-    return 0
+    return if block == lamp or block == glow_ice { 255 } else { 0 }
 }
 
 public function hash(x: Int, y: Int, z: Int) returns Int {

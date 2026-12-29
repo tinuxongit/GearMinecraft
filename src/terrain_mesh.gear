@@ -13,45 +13,41 @@ public struct ChunkMesh {
     vertices: Bytes
     indices: List[Int]
     faces: Int = 0
-}
 
-function push_short(edit out: Bytes, value: Int) {
-    out.push(value & 255)
-    out.push((value >>> 8) & 255)
-}
-
-function push_face(edit mesh: ChunkMesh, land: volume.Volume, at: faces.Cell, shape: faces.Face, tint: [3]Int, shade: Int) {
-    let outside = faces.Cell { x: at.x + shape.normal.x, y: at.y + shape.normal.y, z: at.z + shape.normal.z }
-    var lights = [0, 0, 0, 0]
-    for i in 0..4 {
-        let corner = faces.corner_at(shape, i)
-        lights[i] = brightness[occlusion.level(land, outside, shape, i)]
-        push_short(edit mesh.vertices, at.x - mesh.chunk_x * chunk + corner.x)
-        push_short(edit mesh.vertices, at.y + corner.y)
-        push_short(edit mesh.vertices, at.z - mesh.chunk_z * chunk + corner.z)
-        push_short(edit mesh.vertices, 0)
-        push_short(edit mesh.vertices, faces.right(i) * 256)
-        push_short(edit mesh.vertices, 256 - faces.top(i) * 256)
-        for part in tint {
-            mesh.vertices.push(part * lights[i] * shade / 65025)
+    private function push_face(edit self, land: volume.Volume, at: faces.Cell, shape: faces.Face, tint: [3]Int, shade: Int) {
+        let outside = at + shape.normal
+        var lights = [0, 0, 0, 0]
+        for i in 0..4 {
+            let corner = shape.corner_at(i)
+            lights[i] = brightness[occlusion.level(land, outside, shape, i)]
+            self.vertices.append_u16_le(at.x - self.chunk_x * chunk + corner.x)
+            self.vertices.append_u16_le(at.y + corner.y)
+            self.vertices.append_u16_le(at.z - self.chunk_z * chunk + corner.z)
+            self.vertices.append_u16_le(0)
+            self.vertices.append_u16_le(faces.right(i) * 256)
+            self.vertices.append_u16_le(256 - faces.top(i) * 256)
+            for part in tint {
+                self.vertices.push(part * lights[i] * shade / 65025)
+            }
+            self.vertices.push(255)
         }
-        mesh.vertices.push(255)
+        faces.push_quad(edit self.indices, self.faces * 4, lights[0] + lights[2] < lights[1] + lights[3])
+        self.faces += 1
     }
-    faces.push_quad(edit mesh.indices, mesh.faces * 4, lights[0] + lights[2] < lights[1] + lights[3])
-    mesh.faces += 1
-}
 
-public function build(edit mesh: ChunkMesh, land: volume.Volume) {
-    for y in 0..island.height {
-        for z in mesh.chunk_z * chunk..(mesh.chunk_z + 1) * chunk {
-            for x in mesh.chunk_x * chunk..(mesh.chunk_x + 1) * chunk {
-                let block = volume.block_at(land, x, y, z)
-                if block != palette.air {
-                    let at = faces.Cell { x: x, y: y, z: z }
-                    for i in 0..faces.count {
-                        let shape = faces.face(i)
-                        if volume.block_at(land, x + shape.normal.x, y + shape.normal.y, z + shape.normal.z) == palette.air {
-                            push_face(edit mesh, land, at, shape, palette.color(block), palette.shade(x, y, z))
+    function build(edit self, land: volume.Volume) {
+        for y in 0..island.height {
+            for z in self.chunk_z * chunk..(self.chunk_z + 1) * chunk {
+                for x in self.chunk_x * chunk..(self.chunk_x + 1) * chunk {
+                    let block = land.block_at(x, y, z)
+                    if block != palette.air {
+                        let at = faces.Cell { x: x, y: y, z: z }
+                        for i in 0..faces.count {
+                            let shape = faces.face(i)
+                            let outside = at + shape.normal
+                            if land.block_at(outside.x, outside.y, outside.z) == palette.air {
+                                self.push_face(land, at, shape, palette.color(block), palette.shade(x, y, z))
+                            }
                         }
                     }
                 }

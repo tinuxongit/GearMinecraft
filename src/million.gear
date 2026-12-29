@@ -19,6 +19,73 @@ struct App {
     land: volume.Volume
     scene: scene.Scene
     overlay: overlay.Overlay
+
+    function write_lines(edit self, mode: scene.Mode, summary: stats.Summary) {
+        self.overlay.lines.clear()
+        self.overlay.lines.push(`{stats.grouped(self.land.solid + self.land.water)} blocks`)
+        self.overlay.lines.push(`{stats.grouped(self.scene.triangles(mode))} triangles`)
+        self.overlay.lines.push(`{stats.grouped(summary.average_fps)} FPS`)
+    }
+
+    function draw_frame(edit self, camera: orbit.Orbit, mode: scene.Mode) fails IoProblem {
+        try self.target.begin_frame(0.62, 0.72, 0.86)
+        self.scene.draw(edit self.target, camera, mode)
+        return self.overlay.draw(edit self.target)
+    }
+
+    function open() returns App fails IoProblem {
+        let start = clock_us()
+        var land = volume.Volume {}
+        island.Plan.million().generate(edit land, 0, 0, island.side)
+        land.count_blocks(volume.Area { left: 0, front: 0, right: island.side, back: island.side })
+        let generated = clock_us()
+        let gpu = try Gpu.open()
+        let world = try scene.Scene.open(gpu, land)
+        print("solid blocks", land.solid)
+        print("water blocks", land.water)
+        print("generate ms", (generated - start) / 1000)
+        print("mesh and upload ms", (clock_us() - generated) / 1000)
+        let text = try overlay.Overlay.open(gpu, font_path())
+        var app = App { gpu: move gpu, land: move land, scene: move world, overlay: move text }
+        app.screen = try Window.open("Million blocks", width, height)
+        app.screen.set_resizable(true)
+        app.target = try app.gpu.create_window_target(app.screen, false)
+        return app
+    }
+
+    function measure(edit self, mode: scene.Mode) returns stats.Summary fails IoProblem {
+        var times = List[Int]()
+        var all_seen = true
+        self.write_lines(mode, stats.Summary {})
+        let start = clock_us()
+        var before = start
+        while self.screen.poll() and before - start < warmup_us + measure_us {
+            let camera = camera_at(before - start, self.screen.width(), self.screen.height())
+            all_seen = all_seen and camera.sees_everything(island.height)
+            try self.draw_frame(camera, mode)
+            try self.target.present()
+            let now = clock_us()
+            if before - start >= warmup_us {
+                times.push(now - before)
+            }
+            before = now
+        }
+        let summary = stats.summarize(edit times)
+        print("triangles", self.scene.triangles(mode))
+        print("size", self.screen.width(), self.screen.height())
+        print("whole world in view", all_seen)
+        print("frames", summary.frames, "average fps", summary.average_fps, "1% low fps", summary.low_fps, "average us", summary.average_us)
+        return summary
+    }
+
+    function shoot(edit self, mode: scene.Mode, summary: stats.Summary, path: String) fails IoProblem {
+        var pixels = List[UInt32]()
+        self.target = try self.gpu.create_target(width, height)
+        self.write_lines(mode, summary)
+        try self.draw_frame(camera_at(0, width, height), mode)
+        try self.target.end_frame(edit pixels)
+        return bitmap.save(path, pixels, width, height)
+    }
 }
 
 function font_path() returns Text {
@@ -33,104 +100,24 @@ function font_path() returns Text {
     return out
 }
 
-function write_lines(edit app: App, mode: scene.Mode, summary: stats.Summary) {
-    app.overlay.lines.clear()
-    var blocks = Text()
-    stats.append_grouped(edit blocks, app.land.solid + app.land.water)
-    blocks.append(" blocks")
-    var shapes = Text()
-    stats.append_grouped(edit shapes, scene.triangles(app.scene, mode))
-    shapes.append(" triangles")
-    var speed = Text()
-    stats.append_grouped(edit speed, summary.average_fps)
-    speed.append(" FPS")
-    app.overlay.lines.push(move blocks)
-    app.overlay.lines.push(move shapes)
-    app.overlay.lines.push(move speed)
-}
-
-function draw_frame(edit app: App, camera: orbit.Orbit, mode: scene.Mode) fails IoProblem {
-    try app.target.begin_frame(0.62, 0.72, 0.86)
-    scene.draw(edit app.target, app.scene, camera, mode)
-    return overlay.draw(edit app.target, edit app.overlay)
-}
-
 function camera_at(us: Int, across: Int, down: Int) returns orbit.Orbit {
     return orbit.Orbit { angle: 0.6 + Float(us) * turn_per_us, aspect: Float(across) / Float(max(down, 1)) }
 }
 
-function load(edit app: App) fails IoProblem {
-    let start = clock_us()
-    island.generate(edit app.land, island.million(), 0, 0, island.side)
-    volume.count_blocks(edit app.land, volume.Area { left: 0, front: 0, right: island.side, back: island.side })
-    let generated = clock_us()
-    app.gpu = try Gpu.open()
-    try scene.load(app.gpu, app.land, edit app.scene)
-    print("solid blocks", app.land.solid)
-    print("water blocks", app.land.water)
-    print("generate ms", (generated - start) / 1000)
-    print("mesh and upload ms", (clock_us() - generated) / 1000)
-    app.overlay = try overlay.open(app.gpu, font_path())
-}
-
-function open_screen(edit app: App, vsync: Bool) fails IoProblem {
-    app.screen = try Window.open("Million blocks", width, height)
-    app.screen.set_resizable(true)
-    app.target = try app.gpu.create_window_target(app.screen, vsync)
-}
-
-function measure(edit app: App, mode: scene.Mode) returns stats.Summary fails IoProblem {
-    var times = List[Int]()
-    var all_seen = true
-    write_lines(edit app, mode, stats.Summary {})
-    let start = clock_us()
-    var before = start
-    while app.screen.poll() and before - start < warmup_us + measure_us {
-        let camera = camera_at(before - start, app.screen.width(), app.screen.height())
-        all_seen = all_seen and orbit.sees_everything(camera, island.height)
-        try draw_frame(edit app, camera, mode)
-        try app.target.present()
-        let now = clock_us()
-        if before - start >= warmup_us {
-            times.push(now - before)
-        }
-        before = now
-    }
-    let summary = stats.summarize(edit times)
-    print("triangles", scene.triangles(app.scene, mode))
-    print("size", app.screen.width(), app.screen.height())
-    print("whole world in view", all_seen)
-    print("frames", summary.frames, "average fps", summary.average_fps, "1% low fps", summary.low_fps, "average us", summary.average_us)
-    return summary
-}
-
-function shoot(edit app: App, mode: scene.Mode, summary: stats.Summary, path: String) fails IoProblem {
-    var pixels = List[UInt32]()
-    app.target = try app.gpu.create_target(width, height)
-    write_lines(edit app, mode, summary)
-    try draw_frame(edit app, camera_at(0, width, height), mode)
-    try app.target.end_frame(edit pixels)
-    return bitmap.save(path, pixels, width, height)
-}
-
 function bench() fails IoProblem {
-    var app = App {}
-    try load(edit app)
-    try open_screen(edit app, false)
+    var app = try App.open()
     print("-- surface")
-    let surface = try measure(edit app, scene.Mode.Surface)
+    let surface = try app.measure(scene.Mode.Surface)
     print("-- every cube")
-    let cubes = try measure(edit app, scene.Mode.EveryCube)
+    let cubes = try app.measure(scene.Mode.EveryCube)
     app.target.close()
     app.screen.close()
-    try shoot(edit app, scene.Mode.Surface, surface, "surface.bmp")
-    return shoot(edit app, scene.Mode.EveryCube, cubes, "every_cube.bmp")
+    try app.shoot(scene.Mode.Surface, surface, "surface.bmp")
+    return app.shoot(scene.Mode.EveryCube, cubes, "every_cube.bmp")
 }
 
 function show() fails IoProblem {
-    var app = App {}
-    try load(edit app)
-    try open_screen(edit app, false)
+    var app = try App.open()
     var mode = scene.Mode.Surface
     var summary = stats.Summary {}
     var times = List[Int]()
@@ -144,8 +131,8 @@ function show() fails IoProblem {
         if app.screen.key_pressed(KeyCode.Two) {
             mode = scene.Mode.EveryCube
         }
-        write_lines(edit app, mode, summary)
-        try draw_frame(edit app, camera_at(before - start, app.screen.width(), app.screen.height()), mode)
+        app.write_lines(mode, summary)
+        try app.draw_frame(camera_at(before - start, app.screen.width(), app.screen.height()), mode)
         try app.target.present()
         let now = clock_us()
         times.push(now - before)

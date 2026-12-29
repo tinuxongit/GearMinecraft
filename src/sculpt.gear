@@ -7,6 +7,19 @@ let slack = 0.15
 struct Range {
     from: Float
     to: Float
+
+    function clip(self, start: Float, slope: Float, reach: Float) returns Range {
+        let limit = reach + slack
+        if abs(slope) < 0.0001 {
+            if abs(start) > limit {
+                return Range { from: 1.0, to: 0.0 }
+            }
+            return self
+        }
+        let a = (-limit - start) / slope
+        let b = (limit - start) / slope
+        return Range { from: max(self.from, min(a, b)), to: min(self.to, max(a, b)) }
+    }
 }
 
 struct Bounds {
@@ -25,57 +38,37 @@ function find_bounds(land: volume.Volume, form: shape.Shape, middle: shape.Vec, 
     let x = abs(r.x) * form.reach.x + abs(u.x) * form.reach.y + abs(a.x) * form.reach.z + 1.0
     let y = abs(r.y) * form.reach.x + abs(u.y) * form.reach.y + abs(a.y) * form.reach.z + 1.0
     let z = abs(r.z) * form.reach.x + abs(u.z) * form.reach.y + abs(a.z) * form.reach.z + 1.0
-    var place = middle.x
-    if form.mirrored {
-        place = center_x * 2.0 - middle.x
-    }
+    let place = if form.mirrored { center_x * 2.0 - middle.x } else { middle.x }
     let low = [max(first_cell(place - x), land.left), max(first_cell(middle.y - y), 0), max(first_cell(middle.z - z), land.front)]
     let high = [min(first_cell(place + x) + 1, land.left + land.size), min(first_cell(middle.y + y) + 1, land.height), min(first_cell(middle.z + z) + 1, land.front + land.size)]
     return Bounds { low: low, high: high }
 }
 
-function clip(span: Range, start: Float, slope: Float, reach: Float) returns Range {
-    let limit = reach + slack
-    if abs(slope) < 0.0001 {
-        if abs(start) > limit {
-            return Range { from: 1.0, to: 0.0 }
-        }
-        return span
-    }
-    let a = (-limit - start) / slope
-    let b = (limit - start) / slope
-    return Range { from: max(span.from, min(a, b)), to: min(span.to, max(a, b)) }
-}
-
 function stamp_column(edit land: volume.Volume, form: shape.Shape, column: Int, from: Int, to: Int, middle: Float, start: shape.Vec, finish: shape.Vec) {
-    volume.open_core(edit land, column, from, to)
-    let base = volume.floor_of(land, column)
-    let right = form.frame.right.y
-    let up = form.frame.up.y
-    let ahead = form.frame.ahead.y
+    land.open_core(column, from, to)
+    let base = land.floor_of(column)
+    let rise = shape.Vec { x: form.frame.right.y, y: form.frame.up.y, z: form.frame.ahead.y }
     var low = to
     var top = -1
     for y in from..to {
         let gap = Float(y) + 0.5 - middle
-        if shape.contains(form, shape.Vec { x: start.x + gap * right + finish.x, y: start.y + gap * up + finish.y, z: start.z + gap * ahead + finish.z }) {
+        if form.contains(shape.Vec { x: start.x + rise.x * gap + finish.x, y: start.y + rise.y * gap + finish.y, z: start.z + rise.z * gap + finish.z }) {
             if form.mode == shape.Mode.Carve {
                 land.cells[base + y] = palette.air
-            } else {
-                if form.mode == shape.Mode.Fill or land.cells[base + y] != palette.air {
-                    land.cells[base + y] = form.block
-                    low = min(low, y)
-                    top = y
-                }
+            } else if form.mode == shape.Mode.Fill or land.cells[base + y] != palette.air {
+                land.cells[base + y] = form.block
+                low = min(low, y)
+                top = y
             }
         }
     }
     if top >= low {
-        volume.extend(edit land, column, low, top)
+        land.extend(column, low, top)
     }
 }
 
 public function stamp(edit land: volume.Volume, form: shape.Shape, center_x: Float) {
-    let middle = shape.to_world(form.frame, form.middle)
+    let middle = form.frame.to_world(form.middle)
     let bounds = find_bounds(land, form, middle, center_x)
     let r = form.frame.right
     let u = form.frame.up
@@ -83,21 +76,18 @@ public function stamp(edit land: volume.Volume, form: shape.Shape, center_x: Flo
     let tall = Range { from: Float(bounds.low[1]) - 0.5 - middle.y, to: Float(bounds.high[1]) - 0.5 - middle.y }
     for z in bounds.low[2]..bounds.high[2] {
         let along = Float(z) + 0.5 - middle.z
-        let finish = shape.Vec { x: along * r.z, y: along * u.z, z: along * a.z }
+        let finish = shape.Vec { x: r.z, y: u.z, z: a.z } * along
         for x in bounds.low[0]..bounds.high[0] {
-            var place = Float(x) + 0.5
-            if form.mirrored {
-                place = center_x * 2.0 - place
-            }
-            let across = place - middle.x
-            let start = shape.Vec { x: across * r.x, y: across * u.x, z: across * a.x }
-            let first = clip(tall, start.x + finish.x, r.y, form.reach.x)
-            let second = clip(first, start.y + finish.y, u.y, form.reach.y)
-            let span = clip(second, start.z + finish.z, a.y, form.reach.z)
+            let place = Float(x) + 0.5
+            let across = (if form.mirrored { center_x * 2.0 - place } else { place }) - middle.x
+            let start = shape.Vec { x: r.x, y: u.x, z: a.x } * across
+            let first = tall.clip(start.x + finish.x, r.y, form.reach.x)
+            let second = first.clip(start.y + finish.y, u.y, form.reach.y)
+            let span = second.clip(start.z + finish.z, a.y, form.reach.z)
             if span.from <= span.to {
                 let from = max(first_cell(span.from + middle.y - 0.5), bounds.low[1])
                 let to = min(first_cell(span.to + middle.y - 0.5) + 2, bounds.high[1])
-                stamp_column(edit land, form, volume.column_at(land, x, z), from, to, middle.y, start, finish)
+                stamp_column(edit land, form, land.column_at(x, z), from, to, middle.y, start, finish)
             }
         }
     }

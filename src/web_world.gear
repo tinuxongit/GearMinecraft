@@ -5,21 +5,8 @@ import "volume.gear" as volume
 import "world_stream.gear" as world_stream
 
 function read_number(text: Text, low: Int, high: Int) returns Int? {
-    if text.length == 0 or text.length > 6 {
-        return none
-    }
-    var value = 0
-    for i in 0..text.length {
-        let digit = text.byte_at(i) - '0'
-        if digit < 0 or digit > 9 {
-            return none
-        }
-        value = value * 10 + digit
-    }
-    if value < low or value > high {
-        return none
-    }
-    return value
+    let value = try Int.parse(text)
+    return if value >= low and value <= high { value } else { none }
 }
 
 function read_argument(index: Int, low: Int, high: Int) returns Int? {
@@ -76,8 +63,8 @@ function send_piece(piece: world_stream.Piece, land: volume.Volume) {
 }
 
 function send_blocks(edit piece: world_stream.Piece, edit land: volume.Volume) {
-    volume.count_blocks(edit land, world_stream.area_of(piece))
-    world_stream.add_surface(edit piece, edit land)
+    land.count_blocks(piece.area())
+    piece.add_surface(edit land)
     send_piece(piece, land)
     if not flush_stdout().is_ok() {
         set_exit_code(1)
@@ -89,21 +76,18 @@ function next_chunk(count: Int) returns Int? {
     if not read_stdin_line(16, edit line).value_or(false) or line.length < 2 {
         return none
     }
-    var digits = Text()
-    digits.copy_from(line[0..line.length - 1])
-    return read_number(digits, 0, count - 1)
+    return read_number(line[0..line.length - 1], 0, count - 1)
 }
 
 function send_island(plan: island.Plan) {
     var land = volume.Volume {}
     var piece = world_stream.Piece {}
-    var spots = List[world_stream.Spot]()
-    world_stream.order(plan.side, edit spots)
+    let spots = world_stream.order(plan.side)
     let border = world_stream.border
     send_palette()
     while let i = next_chunk(spots.length) {
-        world_stream.open(edit piece, plan.side, spots[i].x, spots[i].z)
-        island.generate(edit land, plan, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+        piece.begin(plan.side, spots[i].x, spots[i].z)
+        plan.generate(edit land, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
         send_blocks(edit piece, edit land)
     }
 }
@@ -121,24 +105,22 @@ function read_model(edit source: Text) returns Bool {
 
 function send_model() {
     var source = Text()
-    var statue = model.empty()
     if not read_model(edit source) {
         reject(`cannot read the model`)
         return
     }
-    try model.read(source, edit statue) else (line) {
+    let statue = try model.Model.read(source) else (line) {
         reject(`model line {line} is wrong`)
         return
     }
     var land = volume.Volume {}
     var piece = world_stream.Piece {}
-    var spots = List[world_stream.Spot]()
-    world_stream.order(statue.side, edit spots)
+    let spots = world_stream.order(statue.side)
     let border = world_stream.border
     send_palette()
     while let i = next_chunk(spots.length) {
-        world_stream.open(edit piece, statue.side, spots[i].x, spots[i].z)
-        model.generate(edit land, statue, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+        piece.begin(statue.side, spots[i].x, spots[i].z)
+        statue.generate(edit land, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
         send_blocks(edit piece, edit land)
     }
 }

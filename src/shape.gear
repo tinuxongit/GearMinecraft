@@ -1,7 +1,24 @@
+public let degree = 0.017453292
+
+provide Vector for Vec
+
 public struct Vec {
     x: Float = 0.0
     y: Float = 0.0
     z: Float = 0.0
+
+    function dot(self, b: Vec) returns Float {
+        return self.x * b.x + self.y * b.y + self.z * b.z
+    }
+
+    function cross(self, b: Vec) returns Vec {
+        return Vec { x: self.y * b.z - self.z * b.y, y: self.z * b.x - self.x * b.z, z: self.x * b.y - self.y * b.x }
+    }
+
+    function unit(self) returns Vec {
+        let length = max(sqrt(self.dot(self)), 0.0001)
+        return self / length
+    }
 }
 
 public struct Frame {
@@ -9,6 +26,32 @@ public struct Frame {
     right: Vec
     up: Vec
     ahead: Vec
+
+    function new(at: Vec, pitch: Float, yaw: Float, roll: Float) returns Frame {
+        let sp = sin(pitch * degree)
+        let cp = cos(pitch * degree)
+        let sy = sin(yaw * degree)
+        let cy = cos(yaw * degree)
+        let sr = sin(roll * degree)
+        let cr = cos(roll * degree)
+        let right = Vec { x: cy * cr + sy * sp * sr, y: cp * sr, z: -sy * cr + cy * sp * sr }
+        let up = Vec { x: -cy * sr + sy * sp * cr, y: cp * cr, z: sy * sr + cy * sp * cr }
+        return Frame { at: at, right: right, up: up, ahead: Vec { x: sy * cp, y: -sp, z: cy * cp } }
+    }
+
+    function to_world(self, v: Vec) returns Vec {
+        return self.at + self.right * v.x + self.up * v.y + self.ahead * v.z
+    }
+
+    function moved(self, step: Vec) returns Frame {
+        return Frame { at: self.to_world(step), right: self.right, up: self.up, ahead: self.ahead }
+    }
+
+    function turned(self, angle: Float) returns Frame {
+        let c = cos(angle)
+        let s = sin(angle)
+        return Frame { at: self.at, right: self.right * c - self.ahead * s, up: self.up, ahead: self.ahead * c + self.right * s }
+    }
 }
 
 public enum Kind {
@@ -20,12 +63,35 @@ public enum Kind {
     Ring,
     Cloth,
     Glyph
+
+    function parse(word: Text) returns Kind? {
+        return match word {
+            case "ball" { Kind.Ball }
+            case "box" { Kind.Box }
+            case "tube" { Kind.Tube }
+            case "cone" { Kind.Cone }
+            case "pole" { Kind.Pole }
+            case "ring" { Kind.Ring }
+            case "cloth" { Kind.Cloth }
+            case "glyph" { Kind.Glyph }
+            else { none }
+        }
+    }
 }
 
 public enum Mode {
     Fill,
     Paint,
     Carve
+
+    function parse(word: Text) returns Mode? {
+        return match word {
+            case "fill" { Mode.Fill }
+            case "paint" { Mode.Paint }
+            case "carve" { Mode.Carve }
+            else { none }
+        }
+    }
 }
 
 public struct Shape {
@@ -37,26 +103,19 @@ public struct Shape {
     middle: Vec
     reach: Vec
     size: [8]Float
-}
 
-public function dot(a: Vec, b: Vec) returns Float {
-    return a.x * b.x + a.y * b.y + a.z * b.z
-}
-
-public function cross(a: Vec, b: Vec) returns Vec {
-    return Vec { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
-}
-
-public function unit(v: Vec) returns Vec {
-    let length = max(sqrt(dot(v, v)), 0.0001)
-    return Vec { x: v.x / length, y: v.y / length, z: v.z / length }
-}
-
-public function to_world(frame: Frame, v: Vec) returns Vec {
-    let r = frame.right
-    let u = frame.up
-    let a = frame.ahead
-    return Vec { x: frame.at.x + r.x * v.x + u.x * v.y + a.x * v.z, y: frame.at.y + r.y * v.x + u.y * v.y + a.y * v.z, z: frame.at.z + r.z * v.x + u.z * v.y + a.z * v.z }
+    function contains(self, p: Vec) returns Bool {
+        return match self.kind {
+            case Ball { square(p.x / self.size[0]) + square(p.y / self.size[1]) + square(p.z / self.size[2]) <= 1.0 }
+            case Box { is_in_box(p, self.size) }
+            case Tube { is_in_tube(p, self.size) }
+            case Cone { is_in_cone(p, self.size) }
+            case Pole { is_in_pole(p, self.size) }
+            case Ring { is_in_ring(p, self.size) }
+            case Cloth { is_in_cloth(p, self.size) }
+            case Glyph { is_in_glyph(p, self.size) }
+        }
+    }
 }
 
 function square(value: Float) returns Float {
@@ -92,10 +151,10 @@ function is_in_cone(p: Vec, size: [8]Float) returns Bool {
 
 function is_in_pole(p: Vec, size: [8]Float) returns Bool {
     let axis = Vec { x: size[0], y: size[1], z: size[2] }
-    let part = clamp(dot(p, axis) / max(dot(axis, axis), 0.0001), -1.0, 1.0)
-    let gap = Vec { x: p.x - axis.x * part, y: p.y - axis.y * part, z: p.z - axis.z * part }
+    let part = clamp(p.dot(axis) / max(axis.dot(axis), 0.0001), -1.0, 1.0)
+    let gap = p - axis * part
     let radius = size[3] + (size[4] - size[3]) * (part + 1.0) * 0.5
-    return dot(gap, gap) <= radius * radius
+    return gap.dot(gap) <= radius * radius
 }
 
 function is_in_ring(p: Vec, size: [8]Float) returns Bool {
@@ -115,42 +174,6 @@ function is_in_glyph(p: Vec, size: [8]Float) returns Bool {
         return false
     }
     let index = row * Int(size[3]) + column
-    var bits = Int(size[5])
-    if index >= 40 {
-        bits = Int(size[7])
-    } else {
-        if index >= 20 {
-            bits = Int(size[6])
-        }
-    }
+    let bits = Int(if index >= 40 { size[7] } else if index >= 20 { size[6] } else { size[5] })
     return ((bits >>> (index % 20)) & 1) == 1
-}
-
-public function contains(shape: Shape, p: Vec) returns Bool {
-    match shape.kind {
-        case Ball {
-            return square(p.x / shape.size[0]) + square(p.y / shape.size[1]) + square(p.z / shape.size[2]) <= 1.0
-        }
-        case Box {
-            return is_in_box(p, shape.size)
-        }
-        case Tube {
-            return is_in_tube(p, shape.size)
-        }
-        case Cone {
-            return is_in_cone(p, shape.size)
-        }
-        case Pole {
-            return is_in_pole(p, shape.size)
-        }
-        case Ring {
-            return is_in_ring(p, shape.size)
-        }
-        case Cloth {
-            return is_in_cloth(p, shape.size)
-        }
-        case Glyph {
-            return is_in_glyph(p, shape.size)
-        }
-    }
 }

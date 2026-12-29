@@ -34,27 +34,27 @@ public struct Table {
     across: Int = 0
     corners: List[Float]
     eased: List[Float]
-}
 
-public function make_table(limit: Int, size: Int, seed: Int) returns Table {
-    var table = Table { size: size, across: limit / size + 2 }
-    for z in 0..table.across {
-        for x in 0..table.across {
-            table.corners.push(lattice(x, z, seed))
+    function new(limit: Int, size: Int, seed: Int) returns Table {
+        var table = Table { size: size, across: limit / size + 2 }
+        for z in 0..table.across {
+            for x in 0..table.across {
+                table.corners.push(lattice(x, z, seed))
+            }
         }
+        for part in 0..size {
+            table.eased.push(ease(Float(part) / Float(size)))
+        }
+        return table
     }
-    for part in 0..size {
-        table.eased.push(ease(Float(part) / Float(size)))
-    }
-    return table
-}
 
-public function look_up(table: Table, x: Int, z: Int) returns Float {
-    let left = x / table.size
-    let near = z / table.size
-    let at = near * table.across + left
-    let below = at + table.across
-    return blend(table.corners[at], table.corners[at + 1], table.corners[below], table.corners[below + 1], table.eased[x - left * table.size], table.eased[z - near * table.size])
+    function look_up(self, x: Int, z: Int) returns Float {
+        let left = x / self.size
+        let near = z / self.size
+        let at = near * self.across + left
+        let below = at + self.across
+        return blend(self.corners[at], self.corners[at + 1], self.corners[below], self.corners[below + 1], self.eased[x - left * self.size], self.eased[z - near * self.size])
+    }
 }
 
 public function add_smooth(edit sums: List[Float], patch: Patch, size: Int, seed: Int, weight: Float) {

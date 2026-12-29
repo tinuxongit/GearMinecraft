@@ -17,48 +17,48 @@ public struct Hill {
     side: Int = 0
     edges: noise.Table
     lumps: noise.Table
-}
 
-public function prepare(edit hill: Hill, side: Int) {
-    hill.side = side
-    hill.edges = noise.make_table(side, edge_size, 61)
-    hill.lumps = noise.make_table(side, lump_size, 62)
-}
+    function prepare(edit self, side: Int) {
+        self.side = side
+        self.edges = noise.Table.new(side, edge_size, 61)
+        self.lumps = noise.Table.new(side, lump_size, 62)
+    }
 
-function fill_column(edit land: volume.Volume, hill: Hill, x: Int, z: Int, far: Float) {
-    let wave = noise.look_up(hill.edges, x, z)
-    let lump = noise.look_up(hill.lumps, x, z)
-    let edge = hill.radius * (0.86 + 0.14 * wave)
-    if far >= edge {
-        return
+    private function fill_column(self, edit land: volume.Volume, x: Int, z: Int, far: Float) {
+        let wave = self.edges.look_up(x, z)
+        let lump = self.lumps.look_up(x, z)
+        let edge = self.radius * (0.86 + 0.14 * wave)
+        if far >= edge {
+            return
+        }
+        let part = far / edge
+        let rough = clamp((far - self.flat) / 14.0, 0.0, 1.0)
+        let slope = max(part - 0.9, 0.0) * 10.0
+        let top = Int(self.top.y + rough * lump * 6.0 - slope * slope * 9.0)
+        let thick = max(self.depth * sqrt(1.0 - part * part) * (0.7 + 0.3 * wave) + lump * 12.0 - 6.0, thinnest)
+        var bottom = Int(self.top.y - thick)
+        let core_from = clamp(bottom + crust_depth, 0, land.height)
+        let core_to = clamp(top - snow_depth, core_from, land.height)
+        if palette.hash(x, 3, z) % 23 == 0 {
+            bottom -= 3 + palette.hash(x, 4, z) % 14
+        }
+        for y in bottom..core_from {
+            land.put(x, y, z, palette.ice)
+        }
+        land.set_core(x, z, core_from, core_to)
+        for y in core_to..top {
+            land.put(x, y, z, palette.frost)
+        }
+        land.put(x, top, z, palette.rime)
     }
-    let part = far / edge
-    let rough = clamp((far - hill.flat) / 14.0, 0.0, 1.0)
-    let slope = max(part - 0.9, 0.0) * 10.0
-    let top = Int(hill.top.y + rough * lump * 6.0 - slope * slope * 9.0)
-    let thick = max(hill.depth * sqrt(1.0 - part * part) * (0.7 + 0.3 * wave) + lump * 12.0 - 6.0, thinnest)
-    var bottom = Int(hill.top.y - thick)
-    let core_from = clamp(bottom + crust_depth, 0, land.height)
-    let core_to = clamp(top - snow_depth, core_from, land.height)
-    if palette.hash(x, 3, z) % 23 == 0 {
-        bottom -= 3 + palette.hash(x, 4, z) % 14
-    }
-    for y in bottom..core_from {
-        volume.put(edit land, x, y, z, palette.ice)
-    }
-    volume.set_core(edit land, x, z, core_from, core_to)
-    for y in core_to..top {
-        volume.put(edit land, x, y, z, palette.frost)
-    }
-    volume.put(edit land, x, top, z, palette.rime)
-}
 
-public function generate(edit land: volume.Volume, hill: Hill) {
-    for z in max(land.front, 0)..min(land.front + land.size, hill.side) {
-        for x in max(land.left, 0)..min(land.left + land.size, hill.side) {
-            let across = Float(x) + 0.5 - hill.top.x
-            let along = Float(z) + 0.5 - hill.top.z
-            fill_column(edit land, hill, x, z, sqrt(across * across + along * along))
+    function generate(self, edit land: volume.Volume) {
+        for z in max(land.front, 0)..min(land.front + land.size, self.side) {
+            for x in max(land.left, 0)..min(land.left + land.size, self.side) {
+                let across = Float(x) + 0.5 - self.top.x
+                let along = Float(z) + 0.5 - self.top.z
+                self.fill_column(edit land, x, z, sqrt(across * across + along * along))
+            }
         }
     }
 }

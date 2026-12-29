@@ -1,3 +1,5 @@
+provide Vector for Cell
+
 public struct Cell {
     x: Int
     y: Int
@@ -9,6 +11,10 @@ public struct Face {
     across: Cell
     up: Cell
     origin: Cell
+
+    function corner_at(self, corner: Int) returns Cell {
+        return self.origin + self.across * rights[corner] + self.up * tops[corner]
+    }
 }
 
 let east = Cell { x: 1, y: 0, z: 0 }
@@ -44,17 +50,8 @@ public function top(corner: Int) returns Int {
     return tops[corner]
 }
 
-public function corner_at(shape: Face, corner: Int) returns Cell {
-    let r = rights[corner]
-    let t = tops[corner]
-    return Cell { x: shape.origin.x + shape.across.x * r + shape.up.x * t, y: shape.origin.y + shape.across.y * r + shape.up.y * t, z: shape.origin.z + shape.across.z * r + shape.up.z * t }
-}
-
 public function push_quad(edit indices: List[Int], base: Int, flipped: Bool) {
-    var turn = 0
-    if flipped {
-        turn = 1
-    }
+    let turn = if flipped { 1 } else { 0 }
     indices.push(base + turn)
     indices.push(base + 1 + turn)
     indices.push(base + 2 + turn)

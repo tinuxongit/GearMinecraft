@@ -27,19 +27,11 @@ public function summarize(edit times: List[Int]) returns Summary {
     return Summary { frames: frames, average_fps: frames * 1000000 / max(total, 1), low_fps: slowest * 1000000 / max(slow_total, 1), average_us: total / frames }
 }
 
-public function append_grouped(edit out: Text, value: Int) {
-    if value >= 1000 {
-        append_grouped(edit out, value / 1000)
-        out.append(",")
-        let rest = value % 1000
-        if rest < 100 {
-            out.append("0")
-        }
-        if rest < 10 {
-            out.append("0")
-        }
-        out.append(rest)
-        return
+public function grouped(value: Int) returns Text {
+    if value < 1000 {
+        return Text(value)
     }
-    out.append(value)
+    let rest = value % 1000
+    let zeros = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    return `{grouped(value / 1000)},{zeros}{rest}`
 }
