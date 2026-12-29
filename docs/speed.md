@@ -42,3 +42,16 @@ These times are from modules that Zig compiled. Gear now writes the module itsel
 - `ground_at` in `moon.gear` takes 38% of the 100M world, because it tests every near crater for each block of the crust.
 - `stamp_column` in `sculpt.gear` writes its point field by field. The same line with vector operators made models 3 to 5% slower.
 - `Int16` for the lists of `volume.gear` changed nothing. The blocks are `Bytes` already.
+
+## Memory
+
+Every worker has its own module, and each module reserves its whole stack. `web/build.sh` sets the stack to 1 MB with `--stack`, because the default of Gear is 16 MB. All worlds also ran with 64 KB. A full stack stops the module with "memory access out of bounds".
+
+Gear memory in Chromium with 11 workers on 2026-12-29. Load times did not change:
+
+| World | Stack of 16 MB | Stack of 1 MB |
+| --- | --- | --- |
+| 1M | 184.5 MB | 19.3 MB |
+| 10M | 219.2 MB | 54.4 MB |
+| 50M | 189.3 MB | 24 MB |
+| 100M | 238.4 MB | 72.6 MB |
