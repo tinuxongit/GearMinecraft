@@ -1,43 +1,63 @@
-# GearMinecraft
+<p align="center">
+  <a href="https://test.commonpowered.com"><img src="docs/images/banner.jpg" alt="GearMinecraft" width="100%"></a>
+</p>
 
-Worlds of up to 100 million blocks that you can look at in your browser, all at once and without fog. They are written in [Gear](https://gear.commonpowered.com), a new programming language.
+<p align="center">
+  A voxel engine demo that generates and renders worlds of up to 100 million blocks.<br>
+  Written in <a href="https://gear.commonpowered.com">Gear</a>, compiled to WebAssembly, drawn with WebGL 2.
+</p>
 
-**Try it: [test.commonpowered.com](https://test.commonpowered.com)**
+<p align="center">
+  <a href="https://test.commonpowered.com"><img src="https://img.shields.io/badge/live_demo-online-f0963e?style=flat-square" alt="Live demo"></a>
+  <a href="https://gear.commonpowered.com"><img src="https://img.shields.io/badge/language-Gear-14182b?style=flat-square" alt="Language: Gear"></a>
+  <img src="https://img.shields.io/badge/WebAssembly-110_KB-654ff0?style=flat-square&logo=webassembly&logoColor=white" alt="WebAssembly, 110 KB">
+  <img src="https://img.shields.io/badge/WebGL-2.0-990000?style=flat-square&logo=webgl&logoColor=white" alt="WebGL 2.0">
+  <img src="https://img.shields.io/badge/Vulkan-1.0-ac162c?style=flat-square&logo=vulkan&logoColor=white" alt="Vulkan 1.0">
+</p>
 
-![An astronaut waving on a cratered moon, made of 100 million blocks](docs/images/astronaut.jpg)
+<p align="center">
+  <a href="https://test.commonpowered.com"><b>Live demo</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#adding-a-world">Adding a world</a> ·
+  <a href="ARCHITECTURE.md">Docs</a>
+</p>
 
-| 10 million blocks | 50 million blocks |
-| --- | --- |
-| ![A snowy castle with a gorilla on its tower](docs/images/castle.jpg) | ![An island with lakes, forests and mountains](docs/images/island.jpg) |
+<table>
+  <tr>
+    <td width="33%"><img src="docs/images/island.jpg" alt="Island with lakes, forests and mountains"></td>
+    <td width="33%"><img src="docs/images/castle.jpg" alt="Snow castle with a gorilla on its tower"></td>
+    <td width="33%"><img src="docs/images/astronaut.jpg" alt="Astronaut on a cratered moon"></td>
+  </tr>
+  <tr>
+    <td align="center">Island, 50M</td>
+    <td align="center">Snow castle, 10M</td>
+    <td align="center">Astronaut, 100M</td>
+  </tr>
+</table>
 
-It is a demo to see how fast Gear is. You can turn the worlds around and zoom in, but there is no player and you cannot place or break blocks.
+## Features
 
-## What you can do on the page
+- Seven worlds between 1M and 100M solid blocks, always drawn in full. No fog, no LOD.
+- Multithreaded generation: up to 16 workers pull 64 × 64 chunks from a shared atomic counter.
+- Buried rock is stored as a range per column, so it costs no meshing and no VRAM.
+- 8 bytes per face, drawn with instancing and grouped by direction to skip whole groups that face away.
+- Baked ambient occlusion and a static shadow map that each chunk is rendered into once.
+- Models are plain text files with shapes, repetition and mirroring.
+- Deterministic output: the same settings give the same bytes.
+- No runtime dependencies in the page and no bundler.
+- Native Windows build that uses Gear's Vulkan backend.
 
-| Control | What it does |
-| --- | --- |
-| Drag | Turns the world |
-| Mouse wheel, or two fingers | Zooms |
-| 1M to 100M | Picks a world by its number of blocks |
-| Shadows, Textures | Turns them on or off |
-| Stats | Shows the time per frame, memory, loading times and your graphics card |
-| Max FPS | Draws as fast as it can for 5 seconds, to see how many frames your graphics card can manage |
+This is a rendering demo. There is no player, physics or block editing.
 
-You need a browser with WebGL 2, which every current browser has.
+## Quick start
 
-## How it works
+The Gear compiler for Windows x64 ships in `toolchain/`. Run the commands in Git Bash.
 
-1. **Gear makes the world.** The page runs Gear as WebAssembly on several processor cores. Each one takes a piece of 64 x 64 columns, decides where every block goes and hands it back.
-2. **Hidden blocks are skipped.** Rock deep inside a mountain cannot be seen, so it is counted and never sent to the graphics card. Only block sides that touch air are drawn. That turns 100 million blocks into a few million triangles.
-3. **The graphics card draws it.** JavaScript sends the sides to WebGL 2 once, 8 bytes each. After that a frame needs only a few hundred commands.
+### Web
 
-The islands come from random numbers that always give the same result. The castle and the astronaut are text files with one shape per line, such as `fill ball` or `carve tube`. See [castle.txt](web/public/castle.txt).
-
-## Run it yourself
-
-The Gear compiler for Windows is in `toolchain/`, so there is nothing to install for building the page. Run these commands in Git Bash.
-
-### In the browser
+Requires [Node.js](https://nodejs.org) for the dev server.
 
 ```sh
 sh web/build.sh
@@ -45,11 +65,9 @@ cd web
 npx wrangler@4 dev
 ```
 
-Then open the address that it prints. `npx` comes with [Node.js](https://nodejs.org).
+### Native
 
-### As a Windows program
-
-This is a smaller version with one world of a million blocks, drawn by Gear itself through Vulkan. Building it needs [GCC](https://www.mingw-w64.org) on your PATH.
+Requires GCC ([MinGW-w64](https://www.mingw-w64.org)) on `PATH`. This build has a single world of 1M blocks.
 
 ```sh
 toolchain/gear.exe build src/million.gear
@@ -57,32 +75,93 @@ mv src/million.exe .
 ./million.exe
 ```
 
-`1` draws only the sides you can see, `2` draws every block as a full cube, and Escape closes it. `./million.exe --bench` measures both ways.
+| Key | Action |
+| --- | --- |
+| <kbd>1</kbd> | Draw visible faces only |
+| <kbd>2</kbd> | Draw every block as a full cube |
+| <kbd>Esc</kbd> | Quit |
 
-## Make your own world
+`./million.exe --bench` runs both modes for 10 seconds each at 1920 × 1080 and prints average and 1% low FPS.
 
-Add an entry to [worlds.json](web/public/worlds.json) and it gets a button on the page:
+## Performance
+
+Chromium at 1280 × 800 on a desktop GPU, with shadows and textures on.
+
+| World | Blocks | Triangles drawn | Draw calls | GPU time | GPU memory | Load time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1M | 1,096,964 | 238,578 | 48 | 2.2 ms | 33 MB | 15 ms |
+| 10M | 10,101,185 | 1,359,354 | 145 | 2.9 ms | 40 MB | 121 ms |
+| 50M | 50,299,027 | 3,881,782 | 750 | 5.8 ms | 54 MB | 121 ms |
+| 100M | 100,668,683 | 2,499,172 | 329 | 3.4 ms | 49 MB | 435 ms |
+
+- Load time is the median with 11 worker threads and the module already compiled.
+- 32 MB of the GPU memory is the 4096 × 4096 shadow map.
+- Triangles and draw calls depend on the camera angle.
+
+The **Stats** button on the page shows these numbers for your machine. **Max FPS** measures the frame rate without the display's refresh limit.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[worlds.json] --> B[Loader]
+    B --> C[Workers]
+    C --> D[Gear module<br>WebAssembly]
+    D -->|faces, 8 bytes each| E[Renderer<br>WebGL 2]
+    E --> F[Shadow map]
+    F --> E
+```
+
+1. The loader starts the workers. Each one runs its own instance of the Gear module and takes the next chunk when it finishes one.
+2. The module generates the blocks of a chunk, removes faces that no one can see, computes ambient occlusion and streams the result through standard output.
+3. The renderer uploads every chunk once. A frame only sets uniforms and issues instanced draws.
+
+```
+src/          World generation, models and the native app, in Gear
+web/public/   Page, renderer and world list
+web/          Build script, dev tools and Cloudflare config
+docs/         Design notes for each area
+toolchain/    Gear compiler
+vendor/       Parts of the Gear standard library
+```
+
+| Topic | Document |
+| --- | --- |
+| Web version and data format | [docs/web.md](docs/web.md) |
+| Generation speed | [docs/speed.md](docs/speed.md) |
+| Skies, shadows and textures | [docs/looks.md](docs/looks.md) |
+| Model format | [docs/models.md](docs/models.md) |
+| Stats panel | [docs/stats.md](docs/stats.md) |
+| Native version | [docs/million.md](docs/million.md) |
+
+## Adding a world
+
+Add an entry to [`web/public/worlds.json`](web/public/worlds.json). The page creates the button for it.
 
 ```json
 { "name": "3M", "kind": "island", "side": 420, "height": 64, "depth": 2, "relief": 120 }
 ```
 
-`side` is the width in blocks, `height` the highest possible block, `depth` adds rock below and `relief` is the size of hills and lakes in percent. [web.md](docs/web.md) has every field, and [models.md](docs/models.md) shows how to build your own model from shapes.
-
-## Where things are
-
-| Folder | Content |
+| Field | Description |
 | --- | --- |
-| `src/` | Everything written in Gear: terrain, models, and the Windows program |
-| `web/public/` | The page: drawing, camera, buttons and the list of worlds |
-| `docs/` | How each part works and why |
-| `toolchain/`, `vendor/` | The Gear compiler and the parts of its library that are used here |
+| `side` | Columns per side, 64 to 4096 |
+| `height` | Highest possible block, 32 to 1023 |
+| `depth` | Extra layers of rock below the terrain |
+| `relief` | Size of hills and lakes in percent, 50 to 400 |
 
-Start with [ARCHITECTURE.md](ARCHITECTURE.md) if you want to change the code.
+Worlds of kind `model` load a text file instead:
+
+```
+at 0 0 0 0 0 0
+around 9
+fill pole ice 143 -3 20 2 149 3 23 0.6
+```
+
+See [docs/models.md](docs/models.md) for the commands and [`castle.txt`](web/public/castle.txt) for a full example.
 
 ## Credits
 
-- The block textures are adapted from [Spectral](https://modrinth.com/resourcepack/spectral) by Fulmine under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). They cannot be used commercially.
-- The font is [Pixelify Sans](assets/PixelifySans-OFL.txt), under the SIL Open Font License.
+- Block textures adapted from [Spectral](https://modrinth.com/resourcepack/spectral) by Fulmine, licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only.
+- [Pixelify Sans](assets/PixelifySans-OFL.txt), licensed under the SIL Open Font License.
 
-This project has nothing to do with Mojang or Microsoft and contains nothing from Minecraft.
+Not affiliated with Mojang or Microsoft. The repository contains no Minecraft assets.
