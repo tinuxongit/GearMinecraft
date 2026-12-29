@@ -1,4 +1,5 @@
 import { FACES } from "./faces.js";
+import { createGpuTimer, readGpuName } from "./gpu.js";
 import { faceLights } from "./lighting.js";
 import { buildProgram } from "./program.js";
 import {
@@ -56,7 +57,7 @@ export function createRenderer(canvas, textures) {
     const unshaded = buildProgram(gl, SURFACE_VERTEX, blockFragment("none"));
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    uploadTextures(gl, textures);
+    const textureBytes = uploadTextures(gl, textures);
     gl.activeTexture(gl.TEXTURE0 + SHADOWS_UNIT);
     const shadows = createShadows(gl, quality.shadows);
     gl.useProgram(shaded.program);
@@ -70,6 +71,9 @@ export function createRenderer(canvas, textures) {
     let colors = null;
     const look = { shadows: true, textures: true };
     let chunks = [];
+    let chunkBytes = 0;
+    const drawn = { triangles: 0, calls: 0 };
+    const timer = createGpuTimer(gl);
 
     const addSurface = (counts) => {
         let start = 0;
@@ -86,7 +90,6 @@ export function createRenderer(canvas, textures) {
 
     const drawSurface = (at, eye) => {
         gl.uniform1f(at.corners, world.shading.corners);
-        let triangles = 0;
         FACES.forEach((face, direction) => {
             gl.uniform3fv(at.origin, face.origin);
             gl.uniform3fv(at.across, face.across);
@@ -100,11 +103,11 @@ export function createRenderer(canvas, textures) {
                     gl.uniform2ui(at.place, chunk.left, chunk.front);
                     gl.bindVertexArray(part.vao);
                     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, part.count);
-                    triangles += part.count * 2;
+                    drawn.triangles += part.count * 2;
+                    drawn.calls++;
                 }
             }
         });
-        return triangles;
     };
 
     const drawStars = ({ matrix, eye, far }) => {
@@ -117,6 +120,7 @@ export function createRenderer(canvas, textures) {
         gl.bindVertexArray(stars);
         gl.depthMask(false);
         gl.drawArrays(gl.POINTS, 0, STARS);
+        drawn.calls++;
         gl.depthMask(true);
     };
 
@@ -132,6 +136,7 @@ export function createRenderer(canvas, textures) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
         gl.drawArrays(gl.POINTS, 0, FLAKES);
+        drawn.calls++;
         gl.depthMask(true);
         gl.disable(gl.BLEND);
     };
@@ -164,6 +169,7 @@ export function createRenderer(canvas, textures) {
                 }
             }
             chunks = [];
+            chunkBytes = 0;
             world = nextWorld;
             lights = faceLights(world.shading);
             shadows.begin(world);
@@ -187,6 +193,7 @@ export function createRenderer(canvas, textures) {
             gl.bindVertexArray(null);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+            chunkBytes += data.byteLength;
             const chunk = {
                 ...bounds,
                 buffer,
@@ -195,9 +202,15 @@ export function createRenderer(canvas, textures) {
             chunks.push(chunk);
             shadows.add(chunk);
         },
+        gpuName: readGpuName(gl),
+        takeGpuTime: timer.take,
+        gpuBytes: () => chunkBytes + textureBytes + shadows.bytes,
         ranOutOfMemory: () => gl.getError() === gl.OUT_OF_MEMORY,
         draw(camera) {
             const { matrix, eye } = camera;
+            timer.begin();
+            drawn.triangles = 0;
+            drawn.calls = 0;
             const { program, at } = look.shadows ? shaded : unshaded;
             if (look.shadows) {
                 shadows.update();
@@ -213,11 +226,12 @@ export function createRenderer(canvas, textures) {
                 shadows.apply(at);
             }
             chunks.sort((a, b) => distanceTo(a, eye) - distanceTo(b, eye));
-            const triangles = drawSurface(at, eye);
+            drawSurface(at, eye);
             if (world.sky.flakes) {
                 drawFlakes(camera);
             }
-            return triangles;
+            timer.end();
+            return drawn;
         },
         waitForGpu() {
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

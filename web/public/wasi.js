@@ -94,4 +94,5 @@ export async function runModule(module, args, readInput, onOutput) {
             throw new Error(problem || error.message);
         }
     }
+    return memory.buffer.byteLength;
 }

@@ -76,6 +76,20 @@ dd {
     font-variant-numeric: tabular-nums;
 }
 
+#details {
+    grid-template-columns: auto;
+}
+
+#details div:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+#gpu-name {
+    max-width: 220px;
+}
+
 nav {
     right: max(var(--gap), env(safe-area-inset-right));
     bottom: max(var(--gap), env(safe-area-inset-bottom));
@@ -147,6 +161,16 @@ button:disabled {
         text-align: left;
     }
 
+    #details {
+        grid: auto / repeat(3, auto);
+        gap: 4px 10px;
+        margin-top: 6px;
+    }
+
+    #details div:not([hidden]) {
+        display: block;
+    }
+
     #status {
         position: absolute;
         top: 6px;
@@ -162,6 +186,16 @@ button:disabled {
         padding: 0 4px;
         font-size: 16px;
         white-space: nowrap;
+    }
+}
+
+@media (max-width: 350px) {
+    main {
+        font-size: 12px;
+    }
+
+    main #details {
+        gap: 1px 8px;
     }
 }
 

@@ -1,5 +1,5 @@
 const TOTAL_MS = 5000;
-const BURST_MS = 60;
+const BURST_MS = 16;
 
 export function createBenchmark(drawFrame, onDone) {
     const started = performance.now();

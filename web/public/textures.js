@@ -61,4 +61,9 @@ export function uploadTextures(gl, { picture, count }) {
     gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    let texels = 0;
+    for (let size = SIZE; size >= 1; size /= 2) {
+        texels += size * size;
+    }
+    return texels * (count + 1) * 4;
 }

@@ -81,10 +81,11 @@ function createInput({ model, chunks, taken, index, count }) {
 
 addEventListener("message", async ({ data: { module, args, work } }) => {
     try {
+        const started = performance.now();
         const reader = createReader();
-        await runModule(module, args, createInput(work), reader.add);
+        const memory = await runModule(module, args, createInput(work), reader.add);
         reader.finish();
-        postMessage({ done: true });
+        postMessage({ done: { cpu: performance.now() - started, memory } });
     } catch (error) {
         postMessage({ error: error.message });
     }

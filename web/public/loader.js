@@ -13,12 +13,14 @@ const compiled = get("world.wasm", async (response) => WebAssembly.compile(await
 compiled.catch(() => {});
 
 const limit = matchMedia("(pointer: coarse)").matches ? COARSE_WORKERS : MAX_WORKERS;
-const workerCount = Math.min(Math.max((navigator.hardwareConcurrency || 2) - 1, 1), limit);
+export const threadCount = navigator.hardwareConcurrency || 2;
+const workerCount = Math.min(Math.max(threadCount - 1, 1), limit);
 const createWorker = () => new Worker("world-worker.js", { type: "module" });
 const idle = Array.from({ length: workerCount }, createWorker);
 
 export function loadWorld(world, { onPalette, onChunk, onDone, onError }) {
     const busy = new Set();
+    const cost = { threads: 0, cpu: 0, memory: 0 };
     let stopped = false;
     const stop = () => {
         stopped = true;
@@ -45,11 +47,13 @@ export function loadWorld(world, { onPalette, onChunk, onDone, onError }) {
         } else if (data.chunk) {
             onChunk(data.chunk);
         } else {
+            cost.cpu += data.done.cpu;
+            cost.memory += data.done.memory;
             busy.delete(worker);
             idle.push(worker);
             if (busy.size === 0) {
                 stopped = true;
-                onDone();
+                onDone(cost);
             }
         }
     };
@@ -61,6 +65,7 @@ export function loadWorld(world, { onPalette, onChunk, onDone, onError }) {
             return;
         }
         const count = Math.min(workerCount, world.chunks);
+        cost.threads = count;
         const taken = globalThis.crossOriginIsolated ? new Int32Array(new SharedArrayBuffer(4)) : null;
         for (const [index, worker] of idle.splice(0, count).entries()) {
             busy.add(worker);

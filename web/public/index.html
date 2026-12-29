@@ -10,8 +10,11 @@
         <link rel="modulepreload" href="benchmark.js" />
         <link rel="modulepreload" href="camera.js" />
         <link rel="modulepreload" href="faces.js" />
+        <link rel="modulepreload" href="frames.js" />
+        <link rel="modulepreload" href="gpu.js" />
         <link rel="modulepreload" href="lighting.js" />
         <link rel="modulepreload" href="loader.js" />
+        <link rel="modulepreload" href="panel.js" />
         <link rel="modulepreload" href="pointer.js" />
         <link rel="modulepreload" href="program.js" />
         <link rel="modulepreload" href="renderer.js" />
@@ -36,8 +39,66 @@
                 <dd id="blocks">0</dd>
                 <dt>Triangles</dt>
                 <dd id="triangles">0</dd>
-                <dt>Benchmark</dt>
-                <dd id="result">Not run</dd>
+                <dt>Max FPS</dt>
+                <dd id="result">Not tested</dd>
+            </dl>
+            <dl id="details" hidden>
+                <div>
+                    <dt>1% low FPS</dt>
+                    <dd id="low">0</dd>
+                </div>
+                <div>
+                    <dt>Frame time</dt>
+                    <dd id="frame">0</dd>
+                </div>
+                <div>
+                    <dt>CPU per frame</dt>
+                    <dd id="cpu">0</dd>
+                </div>
+                <div>
+                    <dt>GPU per frame</dt>
+                    <dd id="gpu">Not available</dd>
+                </div>
+                <div>
+                    <dt>Draw calls</dt>
+                    <dd id="calls">0</dd>
+                </div>
+                <div>
+                    <dt>Chunks</dt>
+                    <dd id="chunks">0</dd>
+                </div>
+                <div>
+                    <dt>Load time</dt>
+                    <dd id="load-time">Loading</dd>
+                </div>
+                <div>
+                    <dt>Load CPU time</dt>
+                    <dd id="load-cpu">Loading</dd>
+                </div>
+                <div>
+                    <dt>Load threads</dt>
+                    <dd id="threads">Loading</dd>
+                </div>
+                <div>
+                    <dt>Page memory</dt>
+                    <dd id="page-memory">Measuring</dd>
+                </div>
+                <div>
+                    <dt>Gear memory</dt>
+                    <dd id="gear-memory">Loading</dd>
+                </div>
+                <div>
+                    <dt>GPU memory</dt>
+                    <dd id="gpu-memory">0</dd>
+                </div>
+                <div>
+                    <dt>Resolution</dt>
+                    <dd id="resolution">0</dd>
+                </div>
+                <div>
+                    <dt>GPU</dt>
+                    <dd id="gpu-name"></dd>
+                </div>
             </dl>
             <p id="status" role="status">Loading</p>
         </main>
@@ -46,7 +107,8 @@
             <fieldset aria-label="Drawing">
                 <button type="button" data-look="shadows" aria-pressed="true">Shadows</button>
                 <button type="button" data-look="textures" aria-pressed="true">Textures</button>
-                <button type="button" id="benchmark">Benchmark</button>
+                <button type="button" id="stats" aria-pressed="false">Stats</button>
+                <button type="button" id="benchmark">Max FPS</button>
             </fieldset>
             <p id="credits"></p>
         </nav>

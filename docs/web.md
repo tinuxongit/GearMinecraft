@@ -1,6 +1,6 @@
 # Browser version
 
-[test.commonpowered.com](https://test.commonpowered.com) shows seven worlds of up to 100 million solid blocks. The 10M world is a snow castle with a gorilla on its tower, the 100M world an astronaut on the moon. Gear cannot use the GPU in the browser yet, so Gear makes the blocks and faces as WebAssembly and WebGL 2 draws them.
+[test.commonpowered.com](https://test.commonpowered.com) shows seven worlds of up to 100 million solid blocks. The 10M world is a snow castle with a gorilla on its tower, the 100M world an astronaut on the moon. Gear makes the blocks and faces as WebAssembly, and JavaScript draws them with WebGL 2.
 
 ```sh
 sh web/build.sh
@@ -24,7 +24,8 @@ cd web && npx wrangler@4 deploy
 | `web/public/faces.js` | The six sides of a cube |
 | `web/public/camera.js` | Camera that fits the whole world at zoom 1 |
 | `web/public/pointer.js` | Dragging, pinching and the wheel |
-| `web/public/benchmark.js` | FPS without the limit of the screen |
+| `web/public/benchmark.js` | Max FPS, without the limit of the screen |
+| `web/public/panel.js`, `frames.js`, `gpu.js` | The numbers on screen, see [stats.md](stats.md) |
 | `web/public/app.js` | Buttons and the main loop |
 | `web/wrangler.jsonc` | Worker name and domain |
 
@@ -53,5 +54,3 @@ A new entry in `worlds.json` needs no code.
 - A face has 8 bytes: position and block in one word, four corner shades in the other. Faces are grouped by direction, so whole groups that look away are not drawn. Buried blocks have no faces, because nobody can see them.
 - On upright screens the world is fitted between the panel and the buttons.
 - Blocks smaller than a pixel must not get brighter than their color: the shade is `centroid` and clamped, the color is `flat`. Otherwise antialiasing leaves white dots.
-- The FPS number stops at the refresh rate of the screen. Benchmark draws for 5 seconds without that limit and waits for the GPU after each frame.
-- Triangles counts what the last frame drew.

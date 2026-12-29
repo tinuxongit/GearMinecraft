@@ -2,6 +2,7 @@ import { FACES } from "./faces.js";
 import { buildProgram } from "./program.js";
 import { SHADOW_FRAGMENT, SURFACE_SHADOW_VERTEX } from "./shaders.js";
 
+const DEPTH_BYTES = 2;
 const PADDING = 3;
 const KERNEL_REACH = 2.3;
 
@@ -86,6 +87,7 @@ export function createShadows(gl, size) {
     };
 
     return {
+        bytes: size * size * DEPTH_BYTES,
         begin(next) {
             waiting = [];
             if (next === world && drawn === world.chunks) {
