@@ -15,7 +15,7 @@ struct Bounds {
 }
 
 function first_cell(value: Float) returns Int {
-    return to_int(floor(value))
+    return Int(floor(value))
 }
 
 function find_bounds(land: volume.Volume, form: shape.Shape, middle: shape.Vec, center_x: Float) returns Bounds {
@@ -56,7 +56,7 @@ function stamp_column(edit land: volume.Volume, form: shape.Shape, column: Int, 
     var low = to
     var top = -1
     for y in from..to {
-        let gap = to_float(y) + 0.5 - middle
+        let gap = Float(y) + 0.5 - middle
         if shape.contains(form, shape.Vec { x: start.x + gap * right + finish.x, y: start.y + gap * up + finish.y, z: start.z + gap * ahead + finish.z }) {
             if form.mode == shape.Mode.Carve {
                 land.cells[base + y] = palette.air
@@ -80,12 +80,12 @@ public function stamp(edit land: volume.Volume, form: shape.Shape, center_x: Flo
     let r = form.frame.right
     let u = form.frame.up
     let a = form.frame.ahead
-    let tall = Range { from: to_float(bounds.low[1]) - 0.5 - middle.y, to: to_float(bounds.high[1]) - 0.5 - middle.y }
+    let tall = Range { from: Float(bounds.low[1]) - 0.5 - middle.y, to: Float(bounds.high[1]) - 0.5 - middle.y }
     for z in bounds.low[2]..bounds.high[2] {
-        let along = to_float(z) + 0.5 - middle.z
+        let along = Float(z) + 0.5 - middle.z
         let finish = shape.Vec { x: along * r.z, y: along * u.z, z: along * a.z }
         for x in bounds.low[0]..bounds.high[0] {
-            var place = to_float(x) + 0.5
+            var place = Float(x) + 0.5
             if form.mirrored {
                 place = center_x * 2.0 - place
             }

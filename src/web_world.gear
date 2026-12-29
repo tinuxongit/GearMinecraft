@@ -4,62 +4,58 @@ import "palette.gear" as palette
 import "volume.gear" as volume
 import "world_stream.gear" as world_stream
 
-function read_number(text: Text, low: Int, high: Int) returns Option[Int] {
+function read_number(text: Text, low: Int, high: Int) returns Int? {
     if text.length == 0 or text.length > 6 {
-        return Option.None
+        return none
     }
     var value = 0
     for i in 0..text.length {
-        let digit = byte_at(text, i) - '0'
+        let digit = text.byte_at(i) - '0'
         if digit < 0 or digit > 9 {
-            return Option.None
+            return none
         }
         value = value * 10 + digit
     }
     if value < low or value > high {
-        return Option.None
+        return none
     }
-    return Option.Some(value)
+    return value
 }
 
-function read_argument(index: Int, low: Int, high: Int) returns Option[Int] {
-    var text = Text()
-    append(edit text, arg(index))
-    return read_number(text, low, high)
+function read_argument(index: Int, low: Int, high: Int) returns Int? {
+    return read_number(Text(arg(index)), low, high)
 }
 
-function read_plan() returns Option[island.Plan] {
+function read_plan() returns island.Plan? {
     if arg_count() != 6 {
-        return Option.None
+        return none
     }
     let side = try read_argument(2, 64, 4096)
     let height = try read_argument(3, 32, 1023)
     let depth = try read_argument(4, 0, height - 24)
     let relief = try read_argument(5, 50, 400)
-    return Option.Some(island.Plan { side: side, height: height, depth: depth, relief: to_float(relief) / 100.0 })
+    return island.Plan { side: side, height: height, depth: depth, relief: Float(relief) / 100.0 }
 }
 
 function reject(message: Text) {
     set_exit_code(1)
-    if write_stderr(message) != IoStatus.Ok {
-        set_exit_code(1)
-    }
+    let _ = write_stderr(message)
 }
 
 function send(data: Bytes) {
-    if write_stdout(data) != IoStatus.Ok {
+    if not write_stdout(data).is_ok() {
         set_exit_code(1)
     }
 }
 
 function send_palette() {
     var colors = Bytes()
-    world_stream.push_word(edit colors, palette.count)
+    colors.append_u32_le(palette.count)
     for block in 0..palette.count {
         for part in palette.color(block) {
-            push(edit colors, part)
+            colors.push(part)
         }
-        push(edit colors, palette.glow(block))
+        colors.push(palette.glow(block))
     }
     send(colors)
 }
@@ -68,10 +64,10 @@ function send_piece(piece: world_stream.Piece, land: volume.Volume) {
     var head = Bytes()
     let values = [piece.left, piece.front, piece.right, piece.back, land.solid, land.water]
     for value in values {
-        world_stream.push_word(edit head, value)
+        head.append_u32_le(value)
     }
     for part in piece.parts {
-        world_stream.push_word(edit head, part.count)
+        head.append_u32_le(part.count)
     }
     send(head)
     for part in piece.parts {
@@ -83,18 +79,18 @@ function send_blocks(edit piece: world_stream.Piece, edit land: volume.Volume) {
     volume.count_blocks(edit land, world_stream.area_of(piece))
     world_stream.add_surface(edit piece, edit land)
     send_piece(piece, land)
-    if flush_stdout() != IoStatus.Ok {
+    if not flush_stdout().is_ok() {
         set_exit_code(1)
     }
 }
 
-function next_chunk(count: Int) returns Option[Int] {
+function next_chunk(count: Int) returns Int? {
     var line = Text()
-    if read_stdin_line(16, edit line) != IoStatus.Ok or line.length < 2 {
-        return Option.None
+    if not read_stdin_line(16, edit line).value_or(false) or line.length < 2 {
+        return none
     }
     var digits = Text()
-    slice_into(line, 0, line.length - 1, edit digits)
+    digits.copy_from(line[0..line.length - 1])
     return read_number(digits, 0, count - 1)
 }
 
@@ -105,27 +101,20 @@ function send_island(plan: island.Plan) {
     world_stream.order(plan.side, edit spots)
     let border = world_stream.border
     send_palette()
-    while true {
-        match next_chunk(spots.length) {
-            case Option.Some(i) {
-                world_stream.open(edit piece, plan.side, spots[i].x, spots[i].z)
-                island.generate(edit land, plan, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
-                send_blocks(edit piece, edit land)
-            }
-            case Option.None {
-                return
-            }
-        }
+    while let i = next_chunk(spots.length) {
+        world_stream.open(edit piece, plan.side, spots[i].x, spots[i].z)
+        island.generate(edit land, plan, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+        send_blocks(edit piece, edit land)
     }
 }
 
 function read_model(edit source: Text) returns Bool {
     var line = Text()
-    while read_stdin_line(65536, edit line) == IoStatus.Ok and line.length > 0 {
+    while read_stdin_line(65536, edit line).value_or(false) {
         if line == "end\n" {
             return true
         }
-        append(edit source, line)
+        source.append(line)
     }
     return false
 }
@@ -134,17 +123,12 @@ function send_model() {
     var source = Text()
     var statue = model.empty()
     if not read_model(edit source) {
-        reject("cannot read the model")
+        reject(`cannot read the model`)
         return
     }
-    match model.read(source, edit statue) {
-        case Result.Ok(_) {}
-        case Result.Error(line) {
-            var message = Text()
-            append(edit message, "model line ", line, " is wrong")
-            reject(message)
-            return
-        }
+    try model.read(source, edit statue) else (line) {
+        reject(`model line {line} is wrong`)
+        return
     }
     var land = volume.Volume {}
     var piece = world_stream.Piece {}
@@ -152,17 +136,10 @@ function send_model() {
     world_stream.order(statue.side, edit spots)
     let border = world_stream.border
     send_palette()
-    while true {
-        match next_chunk(spots.length) {
-            case Option.Some(i) {
-                world_stream.open(edit piece, statue.side, spots[i].x, spots[i].z)
-                model.generate(edit land, statue, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
-                send_blocks(edit piece, edit land)
-            }
-            case Option.None {
-                return
-            }
-        }
+    while let i = next_chunk(spots.length) {
+        world_stream.open(edit piece, statue.side, spots[i].x, spots[i].z)
+        model.generate(edit land, statue, piece.left - border, piece.front - border, world_stream.chunk + border * 2)
+        send_blocks(edit piece, edit land)
     }
 }
 
@@ -171,12 +148,9 @@ function main() {
         send_model()
         return
     }
-    match read_plan() {
-        case Option.Some(plan) {
-            send_island(plan)
-        }
-        case Option.None {
-            reject("usage: web_world model|island side height depth relief")
-        }
+    let plan = try read_plan() else {
+        reject(`usage: web_world model|island side height depth relief`)
+        return
     }
+    send_island(plan)
 }

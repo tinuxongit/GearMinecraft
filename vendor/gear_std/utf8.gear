@@ -1,0 +1,90 @@
+public struct Symbol {
+    code: Int
+    length: Int
+}
+
+public struct Validator {
+    private needed: Int = 0
+    private low: Int = 128
+    private high: Int = 191
+
+    private function start(edit self, byte: Int) returns Bool {
+        if byte < 128 {
+            return true
+        }
+        if byte < 194 or byte > 244 {
+            return false
+        }
+        if byte < 224 {
+            self.needed = 1
+            return true
+        }
+        if byte < 240 {
+            self.needed = 2
+            if byte == 224 {
+                self.low = 160
+            } else if byte == 237 {
+                self.high = 159
+            }
+            return true
+        }
+        self.needed = 3
+        if byte == 240 {
+            self.low = 144
+        } else if byte == 244 {
+            self.high = 143
+        }
+        return true
+    }
+
+    function accepts(edit self, byte: Int) returns Bool {
+        if self.needed == 0 {
+            return self.start(byte)
+        }
+        if byte < self.low or byte > self.high {
+            return false
+        }
+        self.needed -= 1
+        self.low = 128
+        self.high = 191
+        return true
+    }
+
+    function is_complete(self) returns Bool {
+        return self.needed == 0
+    }
+}
+
+public function is_valid(source: Text) returns Bool {
+    var state = Validator {}
+    for byte in source {
+        if not state.accepts(byte) {
+            return false
+        }
+    }
+    return state.is_complete()
+}
+
+public function read(text: Text, at: Int) returns Symbol {
+    var state = Validator {}
+    var code = text.byte_at(at)
+    if not state.accepts(code) {
+        return Symbol { code: -1, length: 1 }
+    }
+    if state.needed > 0 {
+        code -= 256 - (128 >>> state.needed)
+    }
+    var length = 1
+    while not state.is_complete() {
+        if at + length >= text.length {
+            return Symbol { code: -1, length: length }
+        }
+        let next = text.byte_at(at + length)
+        if not state.accepts(next) {
+            return Symbol { code: -1, length: length }
+        }
+        code = code * 64 + next - 128
+        length += 1
+    }
+    return Symbol { code: code, length: length }
+}

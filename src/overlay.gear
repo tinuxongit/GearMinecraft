@@ -11,35 +11,30 @@ public struct Overlay {
 let size = 34
 let margin = 24
 
-public function open(gpu: Gpu, path: Text, edit overlay: Overlay) returns GpuStatus {
-    var data = Bytes()
-    if read_bytes(path, edit data) != IoStatus.Ok or font.open(data, edit overlay.face) != font.FontStatus.Ok {
+public function open(gpu: Gpu, path: Text) returns Overlay fails IoProblem {
+    let data = try read_bytes(path) else (problem) {
         print("cannot read font", path)
-        return GpuStatus.IoError
+        fail problem
     }
-    return gpu_text.open(gpu, 512, edit overlay.atlas)
+    let face = try font.Font.open(data) else {
+        print("cannot read font", path)
+        fail IoProblem.Failed
+    }
+    let atlas = try gpu_text.Atlas.open(gpu, 512)
+    return Overlay { atlas: move atlas, face: move face }
 }
 
-public function draw(edit target: GpuTarget, edit overlay: Overlay) returns GpuStatus {
-    clear(edit overlay.sprites)
-    let metrics = font.line_metrics(overlay.face, size)
+public function draw(edit target: GpuTarget, edit overlay: Overlay) fails IoProblem {
+    overlay.sprites.clear()
+    let metrics = overlay.face.line_metrics(size)
     var base = margin + metrics.ascent
     for line in overlay.lines {
         let shadow = font.Pen { x: margin + 2, y: base + 2, size: size, color: 0x101420 }
         let ink = font.Pen { x: margin, y: base, size: size, color: 0xffffff }
-        let below = gpu_text.add_text(edit overlay.atlas, edit overlay.face, line, shadow, edit overlay.sprites)
-        if below != GpuStatus.Ok {
-            return below
-        }
-        let above = gpu_text.add_text(edit overlay.atlas, edit overlay.face, line, ink, edit overlay.sprites)
-        if above != GpuStatus.Ok {
-            return above
-        }
+        try overlay.atlas.add_text(edit overlay.face, line, shadow, edit overlay.sprites)
+        try overlay.atlas.add_text(edit overlay.face, line, ink, edit overlay.sprites)
         base += metrics.height
     }
-    let set = gpu_set_texture(edit target, overlay.atlas.texture)
-    if set != GpuStatus.Ok {
-        return set
-    }
-    return gpu_draw_sprites(edit target, overlay.sprites)
+    target.set_texture(overlay.atlas.texture)
+    target.draw_sprites(overlay.sprites)
 }

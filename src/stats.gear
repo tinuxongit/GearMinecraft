@@ -14,7 +14,7 @@ public function summarize(edit times: List[Int]) returns Summary {
     if frames == 0 {
         return Summary {}
     }
-    sort(edit times, is_slower)
+    times.sort(is_slower)
     var total = 0
     for time in times {
         total += time
@@ -30,16 +30,16 @@ public function summarize(edit times: List[Int]) returns Summary {
 public function append_grouped(edit out: Text, value: Int) {
     if value >= 1000 {
         append_grouped(edit out, value / 1000)
-        append(edit out, ",")
+        out.append(",")
         let rest = value % 1000
         if rest < 100 {
-            append(edit out, "0")
+            out.append("0")
         }
         if rest < 10 {
-            append(edit out, "0")
+            out.append("0")
         }
-        append(edit out, rest)
+        out.append(rest)
         return
     }
-    append(edit out, value)
+    out.append(value)
 }

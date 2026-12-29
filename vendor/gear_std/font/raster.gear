@@ -16,6 +16,178 @@ public struct Raster {
     private cover: List[Int]
     private area: List[Int]
     private work: Int = 0
+
+    private function place_edges(edit self, frame: edges.Frame) {
+        self.rows.clear()
+        self.cover.clear()
+        self.area.clear()
+        self.waiting.clear()
+        self.active.clear()
+        for _ in 0..frame.height {
+            self.rows.push(-1)
+        }
+        for _ in 0..frame.width + 1 {
+            self.cover.push(0)
+            self.area.push(0)
+        }
+        for i, edit edge in edit self.edges {
+            edge.x0 -= frame.left * edges.one()
+            edge.x1 -= frame.left * edges.one()
+            edge.y0 -= frame.top * edges.one()
+            edge.y1 -= frame.top * edges.one()
+            let row = edge.y0 / edges.one()
+            edge.next = self.rows[row]
+            self.rows[row] = i
+        }
+    }
+
+    private function start_edges(edit self, y: Int, limit: Int) returns Int {
+        var next = limit
+        var i = 0
+        while i < self.waiting.length {
+            let edge = self.waiting[i]
+            let top = self.edges[edge].y0
+            if top <= y {
+                self.active.push(Crossing { edge: edge, top: 0, bottom: 0 })
+                self.waiting.swap_remove(i)
+            } else {
+                next = min(next, top)
+                i += 1
+            }
+        }
+        self.work += self.waiting.length
+        return next
+    }
+
+    private function drop_finished(edit self, y: Int, limit: Int) returns Int {
+        var next = limit
+        var kept = 0
+        for i in 0..self.active.length {
+            let bottom = self.edges[self.active[i].edge].y1
+            if bottom > y {
+                self.active[kept] = self.active[i]
+                kept += 1
+                next = min(next, bottom)
+            }
+        }
+        self.work += self.active.length * 4
+        while self.active.length > kept {
+            self.active.pop()
+        }
+        return next
+    }
+
+    private function set_bottoms(edit self, y: Int) {
+        for edit crossing in edit self.active {
+            crossing.bottom = edge_x(self.edges[crossing.edge], y)
+        }
+    }
+
+    private function sort_active(edit self) {
+        for i in 1..self.active.length {
+            let moving = self.active[i]
+            var at = i
+            while at > 0 and (self.active[at - 1].top > moving.top or self.active[at - 1].top == moving.top and self.active[at - 1].bottom > moving.bottom) {
+                self.active[at] = self.active[at - 1]
+                at -= 1
+            }
+            self.active[at] = moving
+            self.work += i - at
+            if self.work > max_work() {
+                return
+            }
+        }
+    }
+
+    private function add_band(edit self, height: Int) {
+        var winding = 0
+        for crossing in self.active {
+            let before = winding
+            winding += self.edges[crossing.edge].winding
+            if before == 0 {
+                add_piece(crossing.top, crossing.bottom, height, 1, edit self.cover, edit self.area)
+            } else if winding == 0 {
+                add_piece(crossing.top, crossing.bottom, height, -1, edit self.cover, edit self.area)
+            }
+            if before == 0 or winding == 0 {
+                self.work += abs(crossing.top - crossing.bottom) / edges.one()
+                if self.work > max_work() {
+                    return
+                }
+            }
+        }
+    }
+
+    private function sweep_row(edit self, row: Int) returns Bool {
+        let limit = (row + 1) * edges.one()
+        var y = row * edges.one()
+        var edge = self.rows[row]
+        while edge >= 0 {
+            self.waiting.push(edge)
+            edge = self.edges[edge].next
+        }
+        while y < limit {
+            var next = self.start_edges(y, limit)
+            next = self.drop_finished(y, next)
+            if self.active.length > 0 {
+                for edit crossing in edit self.active {
+                    crossing.top = edge_x(self.edges[crossing.edge], y)
+                }
+                self.set_bottoms(next)
+                self.sort_active()
+                if self.work > max_work() {
+                    return false
+                }
+                let swap = first_swap(self.active, y, next)
+                if swap < next {
+                    next = swap
+                    self.set_bottoms(next)
+                }
+                self.add_band(next - y)
+            }
+            if self.work > max_work() {
+                return false
+            }
+            y = next
+        }
+        return true
+    }
+
+    private function write_row(edit self, width: Int, edit out: Bytes) {
+        let full = 2 * edges.one() * edges.one()
+        var covered = 0
+        for x in 0..width {
+            covered += self.cover[x]
+            let level = binary.round_div((covered * 2 * edges.one() - self.area[x]) * 255, full)
+            out.push(clamp(level, 0, 255))
+            self.cover[x] = 0
+            self.area[x] = 0
+        }
+        self.cover[width] = 0
+        self.area[width] = 0
+    }
+
+    function render(edit self, source: outline.Outline, size: Int, units: Int, shift: Int, edit out: Bytes) returns edges.Frame {
+        out.clear()
+        self.work = 0
+        if not edges.trace(source, size, units, shift, edit self.edges) {
+            return no_frame()
+        }
+        let frame = edges.measure(self.edges)
+        if not frame.fits {
+            return frame
+        }
+        self.place_edges(frame)
+        out.reserve(frame.width * frame.height)
+        for row in 0..frame.height {
+            if not self.sweep_row(row) {
+                out.clear()
+                return no_frame()
+            }
+            self.write_row(frame.width, edit out)
+        }
+        return frame
+    }
 }
 
 function max_work() returns Int {
@@ -24,30 +196,6 @@ function max_work() returns Int {
 
 function no_frame() returns edges.Frame {
     return edges.Frame { fits: false, left: 0, top: 0, width: 0, height: 0 }
-}
-
-function place_edges(frame: edges.Frame, edit raster: Raster) {
-    clear(edit raster.rows)
-    clear(edit raster.cover)
-    clear(edit raster.area)
-    clear(edit raster.waiting)
-    clear(edit raster.active)
-    for i in 0..frame.height {
-        push(edit raster.rows, -1)
-    }
-    for i in 0..frame.width + 1 {
-        push(edit raster.cover, 0)
-        push(edit raster.area, 0)
-    }
-    for i, edit edge in edit raster.edges {
-        edge.x0 -= frame.left * edges.one()
-        edge.x1 -= frame.left * edges.one()
-        edge.y0 -= frame.top * edges.one()
-        edge.y1 -= frame.top * edges.one()
-        let row = edge.y0 / edges.one()
-        edge.next = raster.rows[row]
-        raster.rows[row] = i
-    }
 }
 
 function edge_x(edge: edges.Edge, y: Int) returns Int {
@@ -78,64 +226,6 @@ function add_piece(from: Int, to: Int, height: Int, sign: Int, edit cover: List[
     }
 }
 
-function start_edges(y: Int, limit: Int, edit raster: Raster) returns Int {
-    var next = limit
-    var i = 0
-    while i < raster.waiting.length {
-        let edge = raster.waiting[i]
-        let top = raster.edges[edge].y0
-        if top <= y {
-            push(edit raster.active, Crossing { edge: edge, top: 0, bottom: 0 })
-            swap_remove(edit raster.waiting, i)
-        } else {
-            next = min(next, top)
-            i += 1
-        }
-    }
-    raster.work += raster.waiting.length
-    return next
-}
-
-function drop_finished(y: Int, limit: Int, edit raster: Raster) returns Int {
-    var next = limit
-    var kept = 0
-    for i in 0..raster.active.length {
-        let bottom = raster.edges[raster.active[i].edge].y1
-        if bottom > y {
-            raster.active[kept] = raster.active[i]
-            kept += 1
-            next = min(next, bottom)
-        }
-    }
-    raster.work += raster.active.length * 4
-    while raster.active.length > kept {
-        pop(edit raster.active)
-    }
-    return next
-}
-
-function set_bottoms(y: Int, edit raster: Raster) {
-    for edit crossing in edit raster.active {
-        crossing.bottom = edge_x(raster.edges[crossing.edge], y)
-    }
-}
-
-function sort_active(edit raster: Raster) {
-    for i in 1..raster.active.length {
-        let moving = raster.active[i]
-        var at = i
-        while at > 0 and (raster.active[at - 1].top > moving.top or raster.active[at - 1].top == moving.top and raster.active[at - 1].bottom > moving.bottom) {
-            raster.active[at] = raster.active[at - 1]
-            at -= 1
-        }
-        raster.active[at] = moving
-        raster.work += i - at
-        if raster.work > max_work() {
-            return
-        }
-    }
-}
-
 function first_swap(active: List[Crossing], y: Int, limit: Int) returns Int {
     var next = limit
     for i in 1..active.length {
@@ -146,94 +236,4 @@ function first_swap(active: List[Crossing], y: Int, limit: Int) returns Int {
         }
     }
     return next
-}
-
-function add_band(height: Int, edit raster: Raster) {
-    var winding = 0
-    for crossing in raster.active {
-        let before = winding
-        winding += raster.edges[crossing.edge].winding
-        if before == 0 {
-            add_piece(crossing.top, crossing.bottom, height, 1, edit raster.cover, edit raster.area)
-        } else if winding == 0 {
-            add_piece(crossing.top, crossing.bottom, height, -1, edit raster.cover, edit raster.area)
-        }
-        if before == 0 or winding == 0 {
-            raster.work += abs(crossing.top - crossing.bottom) / edges.one()
-            if raster.work > max_work() {
-                return
-            }
-        }
-    }
-}
-
-function sweep_row(row: Int, edit raster: Raster) returns Bool {
-    let limit = (row + 1) * edges.one()
-    var y = row * edges.one()
-    var edge = raster.rows[row]
-    while edge >= 0 {
-        push(edit raster.waiting, edge)
-        edge = raster.edges[edge].next
-    }
-    while y < limit {
-        var next = start_edges(y, limit, edit raster)
-        next = drop_finished(y, next, edit raster)
-        if raster.active.length > 0 {
-            for edit crossing in edit raster.active {
-                crossing.top = edge_x(raster.edges[crossing.edge], y)
-            }
-            set_bottoms(next, edit raster)
-            sort_active(edit raster)
-            if raster.work > max_work() {
-                return false
-            }
-            let swap = first_swap(raster.active, y, next)
-            if swap < next {
-                next = swap
-                set_bottoms(next, edit raster)
-            }
-            add_band(next - y, edit raster)
-        }
-        if raster.work > max_work() {
-            return false
-        }
-        y = next
-    }
-    return true
-}
-
-function write_row(width: Int, edit raster: Raster, edit out: Bytes) {
-    let full = 2 * edges.one() * edges.one()
-    var covered = 0
-    for x in 0..width {
-        covered += raster.cover[x]
-        let level = binary.round_div((covered * 2 * edges.one() - raster.area[x]) * 255, full)
-        push(edit out, clamp(level, 0, 255))
-        raster.cover[x] = 0
-        raster.area[x] = 0
-    }
-    raster.cover[width] = 0
-    raster.area[width] = 0
-}
-
-public function render(source: outline.Outline, size: Int, units: Int, shift: Int, edit raster: Raster, edit out: Bytes) returns edges.Frame {
-    clear(edit out)
-    raster.work = 0
-    if not edges.trace(source, size, units, shift, edit raster.edges) {
-        return no_frame()
-    }
-    let frame = edges.measure(raster.edges)
-    if not frame.fits {
-        return frame
-    }
-    place_edges(frame, edit raster)
-    reserve(edit out, frame.width * frame.height)
-    for row in 0..frame.height {
-        if not sweep_row(row, edit raster) {
-            clear(edit out)
-            return no_frame()
-        }
-        write_row(frame.width, edit raster, edit out)
-    }
-    return frame
 }

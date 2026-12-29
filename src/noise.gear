@@ -8,7 +8,7 @@ public struct Patch {
 }
 
 function lattice(x: Int, z: Int, seed: Int) returns Float {
-    return to_float(palette.hash(x, seed, z) % 4096) / 4095.0
+    return Float(palette.hash(x, seed, z) % 4096) / 4095.0
 }
 
 function ease(t: Float) returns Float {
@@ -24,8 +24,8 @@ function blend(a: Float, b: Float, c: Float, d: Float, across: Float, along: Flo
 public function smooth(x: Int, z: Int, size: Int, seed: Int) returns Float {
     let left = x / size
     let near = z / size
-    let across = ease(to_float(x % size) / to_float(size))
-    let along = ease(to_float(z % size) / to_float(size))
+    let across = ease(Float(x % size) / Float(size))
+    let along = ease(Float(z % size) / Float(size))
     return blend(lattice(left, near, seed), lattice(left + 1, near, seed), lattice(left, near + 1, seed), lattice(left + 1, near + 1, seed), across, along)
 }
 
@@ -40,11 +40,11 @@ public function make_table(limit: Int, size: Int, seed: Int) returns Table {
     var table = Table { size: size, across: limit / size + 2 }
     for z in 0..table.across {
         for x in 0..table.across {
-            push(edit table.corners, lattice(x, z, seed))
+            table.corners.push(lattice(x, z, seed))
         }
     }
     for part in 0..size {
-        push(edit table.eased, ease(to_float(part) / to_float(size)))
+        table.eased.push(ease(Float(part) / Float(size)))
     }
     return table
 }
@@ -61,7 +61,7 @@ public function add_smooth(edit sums: List[Float], patch: Patch, size: Int, seed
     let wide = patch.right - patch.left
     var eased = List[Float]()
     for x in patch.left..patch.right {
-        push(edit eased, ease(to_float(x % size) / to_float(size)))
+        eased.push(ease(Float(x % size) / Float(size)))
     }
     var near = List[Float]()
     var far = List[Float]()
@@ -72,14 +72,14 @@ public function add_smooth(edit sums: List[Float], patch: Patch, size: Int, seed
     for z in patch.front..patch.back {
         if z / size != row {
             row = z / size
-            clear(edit near)
-            clear(edit far)
+            near.clear()
+            far.clear()
             for left in first..last + 1 {
-                push(edit near, lattice(left, row, seed))
-                push(edit far, lattice(left, row + 1, seed))
+                near.push(lattice(left, row, seed))
+                far.push(lattice(left, row + 1, seed))
             }
         }
-        let along = ease(to_float(z % size) / to_float(size))
+        let along = ease(Float(z % size) / Float(size))
         var cell = 0
         var ends = (first + 1) * size - patch.left
         for x in 0..wide {

@@ -1,11 +1,16 @@
 public struct Table {
-    start: Int
-    end: Int
+    start: Int = 0
+    end: Int = 0
+
+    /// Whether the table lies in the file and has room for so many bytes.
+    function holds(self, data: Bytes, size: Int) returns Bool {
+        return self.end <= data.length and self.end - self.start >= size
+    }
 }
 
 public function has_tag(data: Bytes, at: Int, tag: String) returns Bool {
     for i in 0..4 {
-        if data[at + i] != byte_at(tag, i) {
+        if data[at + i] != tag.byte_at(i) {
             return false
         }
     }

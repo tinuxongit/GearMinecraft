@@ -1,14 +1,15 @@
+import "font/axes.gear" as axes
 import "font/blend.gear" as blend
 import "font/binary.gear" as binary
-import "font/charmap.gear" as charmap
 import "font/edges.gear" as edges
 import "font/face.gear" as face
 import "font/outline.gear" as outline
 import "font/raster.gear" as raster
-import "font/status.gear" as states
-import "font/utf8.gear" as utf8
+import "font/problem.gear" as states
+import "utf8.gear" as utf8
 
-public states.FontStatus
+public axes.Axis
+public states.FontProblem
 
 public struct LineMetrics {
     ascent: Int
@@ -32,7 +33,7 @@ public struct Glyph {
 }
 
 public struct Slot {
-    private status: states.FontStatus
+    private drawn: Result[Nothing, states.FontProblem]
     private start: Int
     private left: Int
     private top: Int
@@ -44,6 +45,12 @@ public struct Cache {
     private index: Map[Int, Int]
     private slots: List[Slot]
     private coverage: Bytes
+
+    private function clear(edit self) {
+        self.index.clear()
+        self.slots.clear()
+        self.coverage.clear()
+    }
 }
 
 public struct Font {
@@ -52,8 +59,163 @@ public struct Font {
     private raster: raster.Raster
     private rendered: Bytes
     private cache: Cache
-    private open: Bool = false
+    private is_open: Bool = false
     rasterized: Int = 0
+
+    function open(data: Bytes) returns Font fails states.FontProblem {
+        var font = Font { is_open: true }
+        font.face.data.append(data)
+        try parse(edit font.face)
+        return font
+    }
+
+    /// The settings of a variable font. The list is empty for a font with one style.
+    function axes(self) returns List[axes.Axis] {
+        return copy(self.face.axes)
+    }
+
+    /// Changes one setting, such as `wght` for the weight. Values outside the axis become its end.
+    function set_axis(edit self, tag: String, value: Float64) fails states.FontProblem {
+        if not self.is_open {
+            fail states.FontProblem.NotOpen
+        }
+        try self.face.set_axis(tag, value)
+        self.cache.clear()
+    }
+
+    function usable(self, size: Int) fails states.FontProblem {
+        if not self.is_open {
+            fail states.FontProblem.NotOpen
+        }
+        if size < 1 or size > max_size() {
+            fail states.FontProblem.InvalidSize
+        }
+    }
+
+    function line_metrics(self, size: Int) returns LineMetrics {
+        if not self.usable(size).is_ok() {
+            return LineMetrics { ascent: 0, descent: 0, height: 0 }
+        }
+        let ascent = to_pixels_up(scale(self.face, self.face.ascent, size))
+        let descent = to_pixels_up(scale(self.face, -self.face.descent, size))
+        let gap = binary.round_div(scale(self.face, self.face.line_gap, size), edges.one())
+        return LineMetrics { ascent: ascent, descent: descent, height: ascent + descent + gap }
+    }
+
+    function glyph_index(self, code: Int) returns Int {
+        if not self.is_open {
+            return 0
+        }
+        return self.face.glyph_of(code)
+    }
+
+    function render_glyph(edit self, glyph: Int, size: Int, edit out: Glyph) fails states.FontProblem {
+        out.coverage.clear()
+        out.width = 0
+        out.height = 0
+        try self.usable(size)
+        if glyph < 0 or glyph >= self.face.glyphs {
+            return self.render_glyph(0, size, edit out)
+        }
+        let rendered = rasterize(self.face, glyph, size, 0, edit self.outline, edit self.raster, edit out.coverage)
+        out.left = rendered.frame.left
+        out.top = rendered.frame.top
+        out.width = rendered.frame.width
+        out.height = rendered.frame.height
+        return rendered.drawn
+    }
+
+    private function cached_slot(edit self, glyph: Int, size: Int, phase: Int) returns Int {
+        let key = (glyph * phases() + phase) * (max_size() + 1) + size
+        let known = self.cache.index.get(key) or -1
+        if known >= 0 {
+            return known
+        }
+        let rendered = rasterize(self.face, glyph, size, phase * edges.one() / phases(), edit self.outline, edit self.raster, edit self.rendered)
+        self.rasterized += 1
+        if self.cache.slots.length == max_cached_glyphs() or self.cache.coverage.length + self.rendered.length > max_cached_bytes() {
+            self.cache.clear()
+        }
+        let slot = self.cache.slots.length
+        let start = self.cache.coverage.length
+        let frame = rendered.frame
+        self.cache.slots.push(Slot { drawn: rendered.drawn, start: start, left: frame.left, top: frame.top, width: frame.width, height: frame.height })
+        self.cache.coverage.append(self.rendered)
+        self.cache.index[key] = slot
+        return slot
+    }
+
+    private function draw_at(edit self, glyph: Int, offset: Int, pen: Pen, edit pixels: List[UInt32], width: Int) fails states.FontProblem {
+        let steps = binary.round_div(offset * phases(), edges.one())
+        let phase = steps - binary.floor_div(steps, phases()) * phases()
+        let index = self.cached_slot(glyph, pen.size, phase)
+        let slot = self.cache.slots[index]
+        let mask = blend.Mask { start: slot.start, width: slot.width, height: slot.height }
+        let x = pen.x + binary.floor_div(steps, phases()) + slot.left
+        blend.draw(self.cache.coverage, mask, x, pen.y + slot.top, pen.color, edit pixels, width)
+        return slot.drawn
+    }
+
+    private function drawable(self, size: Int, pixels: List[UInt32], width: Int) fails states.FontProblem {
+        if width < 1 or pixels.length % width != 0 {
+            fail states.FontProblem.InvalidSize
+        }
+        return self.usable(size)
+    }
+
+    function draw_glyph(edit self, glyph: Int, pen: Pen, edit pixels: List[UInt32], width: Int) fails states.FontProblem {
+        try self.drawable(pen.size, pixels, width)
+        if glyph < 0 or glyph >= self.face.glyphs {
+            return self.draw_at(0, 0, pen, edit pixels, width)
+        }
+        return self.draw_at(glyph, 0, pen, edit pixels, width)
+    }
+
+    function next_glyph(self, text: Text, at: Int, x: Int, previous: Int, size: Int) returns Step {
+        let symbol = utf8.read(text, at)
+        if not self.is_open {
+            return Step { glyph: 0, x: x, next: x, length: symbol.length }
+        }
+        let glyph = self.face.glyph_of(symbol.code)
+        let start = x + kerning(self.face, previous, glyph, size)
+        let next = start + scale(self.face, self.face.advance_of(glyph), size)
+        return Step { glyph: glyph, x: start, next: next, length: symbol.length }
+    }
+
+    function draw_text(edit self, text: Text, pen: Pen, edit pixels: List[UInt32], width: Int) fails states.FontProblem {
+        try self.drawable(pen.size, pixels, width)
+        var first: Result[Nothing, states.FontProblem] = Result.Ok(Nothing)
+        var at = 0
+        var offset = 0
+        var previous = -1
+        while at < text.length {
+            let step = self.next_glyph(text, at, offset, previous, pen.size)
+            let drawn = self.draw_at(step.glyph, step.x, pen, edit pixels, width)
+            if first.is_ok() {
+                first = drawn
+            }
+            offset = step.next
+            previous = step.glyph
+            at += step.length
+        }
+        return first
+    }
+
+    function measure_text(self, text: Text, size: Int) returns Int {
+        if not self.usable(size).is_ok() {
+            return 0
+        }
+        var at = 0
+        var offset = 0
+        var previous = -1
+        while at < text.length {
+            let step = self.next_glyph(text, at, offset, previous, size)
+            offset = step.next
+            previous = step.glyph
+            at += step.length
+        }
+        return to_pixels_up(offset)
+    }
 }
 
 public struct Step {
@@ -64,7 +226,7 @@ public struct Step {
 }
 
 struct Rendered {
-    status: states.FontStatus
+    drawn: Result[Nothing, states.FontProblem]
     frame: edges.Frame
 }
 
@@ -84,52 +246,20 @@ function max_cached_bytes() returns Int {
     return 8388608
 }
 
-function parse(edit source: face.Face) returns states.FontStatus {
-    let container = face.container(source.data)
-    if container != states.FontStatus.Ok {
-        return container
-    }
+function parse(edit source: face.Face) fails states.FontProblem {
+    try face.container(source.data)
     if not face.has_directory(source.data) {
-        return states.FontStatus.Malformed
+        fail states.FontProblem.Malformed
     }
     if not face.has_required_tables(source.data) {
-        return states.FontStatus.MissingTable
+        fail states.FontProblem.MissingTable
     }
-    if not face.read_headers(edit source) or not face.read_glyph_tables(edit source) {
-        return states.FontStatus.Malformed
+    if not source.read_headers() or not source.read_glyph_tables() {
+        fail states.FontProblem.Malformed
     }
-    let table = face.read_charmap(edit source)
-    if table != states.FontStatus.Ok {
-        return table
-    }
-    face.read_kerning(edit source)
-    return states.FontStatus.Ok
-}
-
-function empty_cache(edit cache: Cache) {
-    clear(edit cache.index)
-    clear(edit cache.slots)
-    clear(edit cache.coverage)
-}
-
-public function open(data: Bytes, edit font: Font) returns states.FontStatus {
-    empty_cache(edit font.cache)
-    clear(edit font.face.data)
-    append_bytes(edit font.face.data, data)
-    font.rasterized = 0
-    let status = parse(edit font.face)
-    font.open = status == states.FontStatus.Ok
-    return status
-}
-
-public function usable(font: Font, size: Int) returns states.FontStatus {
-    if not font.open {
-        return states.FontStatus.NotOpen
-    }
-    if size < 1 or size > max_size() {
-        return states.FontStatus.InvalidSize
-    }
-    return states.FontStatus.Ok
+    try source.read_charmap()
+    source.read_kerning()
+    return source.read_axes()
 }
 
 function scale(source: face.Face, value: Int, size: Int) returns Int {
@@ -140,165 +270,23 @@ function to_pixels_up(value: Int) returns Int {
     return binary.floor_div(value + edges.one() - 1, edges.one())
 }
 
-public function line_metrics(font: Font, size: Int) returns LineMetrics {
-    if usable(font, size) != states.FontStatus.Ok {
-        return LineMetrics { ascent: 0, descent: 0, height: 0 }
-    }
-    let ascent = to_pixels_up(scale(font.face, font.face.ascent, size))
-    let descent = to_pixels_up(scale(font.face, -font.face.descent, size))
-    let gap = binary.round_div(scale(font.face, font.face.line_gap, size), edges.one())
-    return LineMetrics { ascent: ascent, descent: descent, height: ascent + descent + gap }
-}
-
-public function glyph_index(font: Font, code: Int) returns Int {
-    if not font.open {
-        return 0
-    }
-    return face.glyph_of(font.face, code)
-}
-
 function rasterize(source: face.Face, glyph: Int, size: Int, shift: Int, edit shape: outline.Outline, edit scratch: raster.Raster, edit out: Bytes) returns Rendered {
     let empty = edges.Frame { fits: true, left: 0, top: 0, width: 0, height: 0 }
-    clear(edit out)
+    out.clear()
     let reading = outline.read(source, glyph, edit shape)
-    if reading != states.FontStatus.Ok {
-        return Rendered { status: reading, frame: empty }
+    if not reading.is_ok() {
+        return Rendered { drawn: reading, frame: empty }
     }
-    let frame = raster.render(shape, size, source.units, shift, edit scratch, edit out)
+    let frame = scratch.render(shape, size, source.units, shift, edit out)
     if not frame.fits {
-        return Rendered { status: states.FontStatus.TooLarge, frame: empty }
+        return Rendered { drawn: Result.Error(states.FontProblem.TooLarge), frame: empty }
     }
-    return Rendered { status: states.FontStatus.Ok, frame: frame }
-}
-
-public function render_glyph(edit font: Font, glyph: Int, size: Int, edit out: Glyph) returns states.FontStatus {
-    clear(edit out.coverage)
-    out.width = 0
-    out.height = 0
-    let ready = usable(font, size)
-    if ready != states.FontStatus.Ok {
-        return ready
-    }
-    if glyph < 0 or glyph >= font.face.glyphs {
-        return render_glyph(edit font, 0, size, edit out)
-    }
-    let rendered = rasterize(font.face, glyph, size, 0, edit font.outline, edit font.raster, edit out.coverage)
-    out.left = rendered.frame.left
-    out.top = rendered.frame.top
-    out.width = rendered.frame.width
-    out.height = rendered.frame.height
-    return rendered.status
-}
-
-function cached_slot(edit font: Font, glyph: Int, size: Int, phase: Int) returns Int {
-    let key = (glyph * phases() + phase) * (max_size() + 1) + size
-    let known = map_get_or(font.cache.index, key, -1)
-    if known >= 0 {
-        return known
-    }
-    let rendered = rasterize(font.face, glyph, size, phase * edges.one() / phases(), edit font.outline, edit font.raster, edit font.rendered)
-    font.rasterized += 1
-    if font.cache.slots.length == max_cached_glyphs() or font.cache.coverage.length + font.rendered.length > max_cached_bytes() {
-        empty_cache(edit font.cache)
-    }
-    let slot = font.cache.slots.length
-    let start = font.cache.coverage.length
-    let frame = rendered.frame
-    push(edit font.cache.slots, Slot { status: rendered.status, start: start, left: frame.left, top: frame.top, width: frame.width, height: frame.height })
-    append_bytes(edit font.cache.coverage, font.rendered)
-    map_set(edit font.cache.index, key, slot)
-    return slot
-}
-
-function draw_at(edit font: Font, glyph: Int, offset: Int, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
-    let steps = binary.round_div(offset * phases(), edges.one())
-    let phase = steps - binary.floor_div(steps, phases()) * phases()
-    let index = cached_slot(edit font, glyph, pen.size, phase)
-    let slot = font.cache.slots[index]
-    let mask = blend.Mask { start: slot.start, width: slot.width, height: slot.height }
-    let x = pen.x + binary.floor_div(steps, phases()) + slot.left
-    blend.draw(font.cache.coverage, mask, x, pen.y + slot.top, pen.color, edit pixels, width)
-    return slot.status
-}
-
-function drawable(font: Font, size: Int, pixels: List[Int], width: Int) returns states.FontStatus {
-    if width < 1 or pixels.length % width != 0 {
-        return states.FontStatus.InvalidSize
-    }
-    return usable(font, size)
-}
-
-public function draw_glyph(edit font: Font, glyph: Int, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
-    let ready = drawable(font, pen.size, pixels, width)
-    if ready != states.FontStatus.Ok {
-        return ready
-    }
-    if glyph < 0 or glyph >= font.face.glyphs {
-        return draw_at(edit font, 0, 0, pen, edit pixels, width)
-    }
-    return draw_at(edit font, glyph, 0, pen, edit pixels, width)
+    return Rendered { drawn: Result.Ok(Nothing), frame: frame }
 }
 
 function kerning(source: face.Face, left: Int, right: Int, size: Int) returns Int {
     if left < 0 {
         return 0
     }
-    return scale(source, face.kerning_of(source, left, right), size)
-}
-
-public function next_glyph(font: Font, text: Text, at: Int, x: Int, previous: Int, size: Int) returns Step {
-    let symbol = utf8.read(text, at)
-    let glyph = face.glyph_of(font.face, symbol.code)
-    let start = x + kerning(font.face, previous, glyph, size)
-    let next = start + scale(font.face, face.advance_of(font.face, glyph), size)
-    return Step { glyph: glyph, x: start, next: next, length: symbol.length }
-}
-
-public function draw_text(edit font: Font, text: Text, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
-    var status = drawable(font, pen.size, pixels, width)
-    if status != states.FontStatus.Ok {
-        return status
-    }
-    var at = 0
-    var offset = 0
-    var previous = -1
-    while at < text.length {
-        let step = next_glyph(font, text, at, offset, previous, pen.size)
-        let drawn = draw_at(edit font, step.glyph, step.x, pen, edit pixels, width)
-        if status == states.FontStatus.Ok {
-            status = drawn
-        }
-        offset = step.next
-        previous = step.glyph
-        at += step.length
-    }
-    return status
-}
-
-public function measure_text(font: Font, text: Text, size: Int) returns Int {
-    if usable(font, size) != states.FontStatus.Ok {
-        return 0
-    }
-    var at = 0
-    var offset = 0
-    var previous = -1
-    while at < text.length {
-        let step = next_glyph(font, text, at, offset, previous, size)
-        offset = step.next
-        previous = step.glyph
-        at += step.length
-    }
-    return to_pixels_up(offset)
-}
-
-public function draw_string(edit font: Font, text: String, pen: Pen, edit pixels: List[Int], width: Int) returns states.FontStatus {
-    var copy = Text()
-    append(edit copy, text)
-    return draw_text(edit font, copy, pen, edit pixels, width)
-}
-
-public function measure_string(font: Font, text: String, size: Int) returns Int {
-    var copy = Text()
-    append(edit copy, text)
-    return measure_text(font, copy, size)
+    return scale(source, source.kerning_of(left, right), size)
 }

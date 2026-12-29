@@ -1,0 +1,88 @@
+import "axes.gear" as axes
+import "binary.gear" as binary
+
+let whole = 65536
+
+struct Slot {
+    outer: Int
+    inner: Int
+}
+
+/// Which row holds the change of a glyph.
+function slot_of(data: Bytes, table: binary.Table, glyph: Int) returns Slot? {
+    let offset = data.u32_at(table.start + 8)
+    if offset == 0 {
+        return Slot { outer: 0, inner: glyph }
+    }
+    let map = table.start + offset
+    if map + 6 > table.end {
+        return none
+    }
+    let is_long = data[map] == 1
+    let format = data[map + 1]
+    let count = if is_long { data.u32_at(map + 2) } else { data.u16_at(map + 2) }
+    let size = ((format >>> 4) & 3) + 1
+    let at = map + (if is_long { 6 } else { 4 }) + min(glyph, count - 1) * size
+    if count == 0 or at + size > table.end {
+        return none
+    }
+    var entry = 0
+    for i in 0..size {
+        entry = (entry << 8) | data[at + i]
+    }
+    let bits = (format & 15) + 1
+    return Slot { outer: entry >>> bits, inner: entry & ((1 << bits) - 1) }
+}
+
+/// How much a region of the design applies at a place, in 1/65536.
+function weight_of(data: Bytes, regions: Int, end: Int, region: Int, places: List[Int]) returns Int {
+    let at = regions + 4 + region * places.length * 6
+    if region >= data.u16_at(regions + 2) or at + places.length * 6 > end {
+        return 0
+    }
+    var weight = whole
+    for i, place in places {
+        let axis = at + i * 6
+        weight = axes.share_of(place, data.i16_at(axis), data.i16_at(axis + 2), data.i16_at(axis + 4), weight)
+    }
+    return weight
+}
+
+/// How many units wider a glyph becomes at a place of the axes. Damaged parts change nothing.
+public function change_of(data: Bytes, table: binary.Table, places: List[Int], glyph: Int) returns Int {
+    if let slot = slot_of(data, table, glyph) {
+        return change_in(data, table, places, slot)
+    }
+    return 0
+}
+
+function change_in(data: Bytes, table: binary.Table, places: List[Int], slot: Slot) returns Int {
+    let store = table.start + data.u32_at(table.start + 4)
+    if store + 8 > table.end or slot.outer >= data.u16_at(store + 6) or store + 12 + slot.outer * 4 > table.end {
+        return 0
+    }
+    let regions = store + data.u32_at(store + 2)
+    let part = store + data.u32_at(store + 8 + slot.outer * 4)
+    if regions + 4 > table.end or part + 6 > table.end or data.u16_at(regions) != places.length {
+        return 0
+    }
+    let count = data.u16_at(part + 4)
+    let wide = data.u16_at(part + 2) & 0x7fff
+    let small_size = if data.u16_at(part + 2) >= 0x8000 { 2 } else { 1 }
+    let row_size = (count + min(wide, count)) * small_size
+    let row = part + 6 + count * 2 + slot.inner * row_size
+    if wide > count or slot.inner >= data.u16_at(part) or row + row_size > table.end {
+        return 0
+    }
+    var sum = 0
+    var at = row
+    for i in 0..count {
+        let size = if i < wide { small_size * 2 } else { small_size }
+        let change = if size == 4 { data.i32_at(at) } else if size == 2 { data.i16_at(at) } else { (data[at] ^ 128) - 128 }
+        at += size
+        if change != 0 {
+            sum += change * weight_of(data, regions, table.end, data.u16_at(part + 6 + i * 2), places)
+        }
+    }
+    return binary.round_div(sum, whole)
+}

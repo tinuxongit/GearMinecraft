@@ -73,13 +73,13 @@ public let count = 48
 
 let names = ["air", "rock", "loam", "turf", "shore", "water", "rime", "bark", "amber_leaf", "rose_leaf", "crystal", "moon_light", "moon", "moon_dark", "moon_deep", "suit", "suit_shade", "coral", "teal", "navy", "steel", "rubber", "gold", "skin", "blush", "hair", "ink", "white", "glass", "lime", "red", "tongue", "snow_brick", "snow_shade", "frost", "ice", "deep_ice", "roof", "fur", "fur_light", "silver", "hide", "pine", "lamp", "glow_ice", "timber", "slate", "mouth"]
 
-public function find(name: Text) returns Option[Int] {
+public function find(name: Text) returns Int? {
     for i in 1..count {
         if name == names[i] {
-            return Option.Some(i)
+            return i
         }
     }
-    return Option.None
+    return none
 }
 
 public function color(block: Int) returns [3]Int {
@@ -95,9 +95,9 @@ public function glow(block: Int) returns Int {
 
 public function hash(x: Int, y: Int, z: Int) returns Int {
     let mask = 0xffffffff
-    let first = bit_and(x * 0x1f123bb5 + y * 0x2c1b3c6d + z * 0x297a2d39, mask)
-    let second = bit_and(bit_xor(first, shift_right(first, 16)) * 0x45d9f3b, mask)
-    return bit_xor(second, shift_right(second, 15))
+    let first = (x * 0x1f123bb5 + y * 0x2c1b3c6d + z * 0x297a2d39) & mask
+    let second = ((first ^ (first >>> 16)) * 0x45d9f3b) & mask
+    return second ^ (second >>> 15)
 }
 
 public function shade(x: Int, y: Int, z: Int) returns Int {

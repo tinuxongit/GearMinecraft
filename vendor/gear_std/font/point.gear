@@ -1,0 +1,10 @@
+/// A point of an outline in 1/64 of a font unit.
+public struct Point {
+    x: Int
+    y: Int
+    on: Bool
+}
+
+public function units_per_step() returns Int {
+    return 64
+}

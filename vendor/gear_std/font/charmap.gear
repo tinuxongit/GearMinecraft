@@ -1,5 +1,5 @@
 import "binary.gear" as binary
-import "status.gear" as states
+import "problem.gear" as states
 
 public struct Charmap {
     private format: Int = 0
@@ -26,27 +26,27 @@ function rank(platform: Int, encoding: Int, format: Int) returns Int {
 
 function count_entries(data: Bytes, start: Int, format: Int) returns Int {
     if format == 12 {
-        return u32_at(data, start + 12)
+        return data.u32_at(start + 12)
     }
-    return u16_at(data, start + 6) / 2
+    return data.u16_at(start + 6) / 2
 }
 
-public function choose(data: Bytes, table: binary.Table, edit out: Charmap) returns states.FontStatus {
-    let records = u16_at(data, table.start + 2)
+public function choose(data: Bytes, table: binary.Table, edit out: Charmap) fails states.FontProblem {
+    let records = data.u16_at(table.start + 2)
     if table.start + 4 + records * 8 > table.end {
-        return states.FontStatus.Malformed
+        fail states.FontProblem.Malformed
     }
     var best = 0
     var format = 0
     var start = 0
     for i in 0..records {
         let record = table.start + 4 + i * 8
-        let candidate = table.start + u32_at(data, record + 4)
+        let candidate = table.start + data.u32_at(record + 4)
         if candidate + 2 > table.end {
-            return states.FontStatus.Malformed
+            fail states.FontProblem.Malformed
         }
-        let candidate_format = u16_at(data, candidate)
-        let found = rank(u16_at(data, record), u16_at(data, record + 2), candidate_format)
+        let candidate_format = data.u16_at(candidate)
+        let found = rank(data.u16_at(record), data.u16_at(record + 2), candidate_format)
         if found > best {
             best = found
             format = candidate_format
@@ -54,10 +54,10 @@ public function choose(data: Bytes, table: binary.Table, edit out: Charmap) retu
         }
     }
     if best == 0 {
-        return states.FontStatus.Unsupported
+        fail states.FontProblem.Unsupported
     }
     if start + 16 > table.end {
-        return states.FontStatus.Malformed
+        fail states.FontProblem.Malformed
     }
     var entry_size = 8
     if format == 12 {
@@ -65,10 +65,47 @@ public function choose(data: Bytes, table: binary.Table, edit out: Charmap) retu
     }
     let count = count_entries(data, start, format)
     if count == 0 or start + 16 + count * entry_size > table.end {
-        return states.FontStatus.Malformed
+        fail states.FontProblem.Malformed
     }
     out = Charmap { format: format, start: start, end: table.end, count: count, symbols: best == 1 }
-    return states.FontStatus.Ok
+}
+
+/// Opens the map at `start`, whatever it is for. A map of an unknown kind finds nothing.
+public function open(data: Bytes, start: Int) returns Charmap {
+    let end = data.length
+    if start < 0 or start + 16 > end {
+        return Charmap {}
+    }
+    let format = data.u16_at(start)
+    let head = match format {
+        case 0 { 6 }
+        case 6 { 10 }
+        else { 16 }
+    }
+    let entry_size = match format {
+        case 0 { 1 }
+        case 4 { 8 }
+        case 6 { 2 }
+        case 12 { 12 }
+        else { 0 }
+    }
+    if entry_size == 0 {
+        return Charmap {}
+    }
+    let count = match format {
+        case 0 { 256 }
+        case 6 { data.u16_at(start + 8) }
+        else { count_entries(data, start, format) }
+    }
+    return Charmap { format: format, start: start, end: end, count: min(count, (end - start - head) / entry_size) }
+}
+
+function lookup_row(data: Bytes, map: Charmap, code: Int) returns Int {
+    if map.format == 0 {
+        return if code < map.count { data[map.start + 6 + code] } else { 0 }
+    }
+    let slot = code - data.u16_at(map.start + 6)
+    return if slot >= 0 and slot < map.count { data.u16_at(map.start + 10 + slot * 2) } else { 0 }
 }
 
 function lookup_segments(data: Bytes, map: Charmap, code: Int) returns Int {
@@ -80,7 +117,7 @@ function lookup_segments(data: Bytes, map: Charmap, code: Int) returns Int {
     var high = map.count
     while low < high {
         let middle = (low + high) / 2
-        if u16_at(data, ends + middle * 2) < code {
+        if data.u16_at(ends + middle * 2) < code {
             low = middle + 1
         } else {
             high = middle
@@ -89,12 +126,12 @@ function lookup_segments(data: Bytes, map: Charmap, code: Int) returns Int {
     if low == map.count {
         return 0
     }
-    let first = u16_at(data, starts + low * 2)
+    let first = data.u16_at(starts + low * 2)
     if code < first {
         return 0
     }
-    let delta = u16_at(data, deltas + low * 2)
-    let offset = u16_at(data, offsets + low * 2)
+    let delta = data.u16_at(deltas + low * 2)
+    let offset = data.u16_at(offsets + low * 2)
     if offset == 0 {
         return (code + delta) % 65536
     }
@@ -102,7 +139,7 @@ function lookup_segments(data: Bytes, map: Charmap, code: Int) returns Int {
     if at + 2 > map.end {
         return 0
     }
-    let glyph = u16_at(data, at)
+    let glyph = data.u16_at(at)
     if glyph == 0 {
         return 0
     }
@@ -116,20 +153,23 @@ function lookup_groups(data: Bytes, map: Charmap, code: Int) returns Int {
     while low < high {
         let middle = (low + high) / 2
         let group = groups + middle * 12
-        if code < u32_at(data, group) {
+        if code < data.u32_at(group) {
             high = middle
-        } else if code > u32_at(data, group + 4) {
+        } else if code > data.u32_at(group + 4) {
             low = middle + 1
         } else {
-            return u32_at(data, group + 8) + code - u32_at(data, group)
+            return data.u32_at(group + 8) + code - data.u32_at(group)
         }
     }
     return 0
 }
 
 public function lookup(data: Bytes, map: Charmap, code: Int) returns Int {
-    if code < 0 {
+    if code < 0 or map.count == 0 {
         return 0
+    }
+    if map.format == 0 or map.format == 6 {
+        return lookup_row(data, map, code)
     }
     if map.format == 12 {
         return lookup_groups(data, map, code)

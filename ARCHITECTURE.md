@@ -16,6 +16,7 @@ GCC must be on PATH. `million.exe` reads `assets/` from its own folder, so it st
 | Browser version | [docs/web.md](docs/web.md) |
 | Models: the snow castle and the astronaut | [docs/models.md](docs/models.md) |
 | Why worlds load fast | [docs/speed.md](docs/speed.md) |
+| Numbers on screen in the browser | [docs/stats.md](docs/stats.md) |
 | Skies, shadows and block textures in the browser | [docs/looks.md](docs/looks.md) |
 
 ## Rules

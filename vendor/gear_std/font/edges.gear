@@ -21,6 +21,10 @@ public struct Edge {
 struct Spot {
     x: Int
     y: Int
+
+    function in_reach(self) returns Bool {
+        return abs(self.x) <= max_reach() and abs(self.y) <= max_reach()
+    }
 }
 
 struct Placement {
@@ -56,9 +60,9 @@ function max_pixels() returns Int {
 
 function add_line(from: Spot, to: Spot, edit edges: List[Edge]) {
     if from.y < to.y {
-        push(edit edges, Edge { x0: from.x, y0: from.y, x1: to.x, y1: to.y, winding: 1, next: -1 })
+        edges.push(Edge { x0: from.x, y0: from.y, x1: to.x, y1: to.y, winding: 1, next: -1 })
     } else if from.y > to.y {
-        push(edit edges, Edge { x0: to.x, y0: to.y, x1: from.x, y1: from.y, winding: -1, next: -1 })
+        edges.push(Edge { x0: to.x, y0: to.y, x1: from.x, y1: from.y, winding: -1, next: -1 })
     }
 }
 
@@ -95,14 +99,10 @@ function project(point: outline.Point, by: Placement) returns Spot {
     return Spot { x: x, y: binary.round_div(-point.y * by.scale, by.divisor) }
 }
 
-function in_reach(spot: Spot) returns Bool {
-    return abs(spot.x) <= max_reach() and abs(spot.y) <= max_reach()
-}
-
 function add_contour(points: List[outline.Point], first: Int, end: Int, by: Placement, edit edges: List[Edge]) returns Bool {
     let head = project(points[first], by)
     let tail = project(points[end - 1], by)
-    if not in_reach(head) or not in_reach(tail) {
+    if not head.in_reach() or not tail.in_reach() {
         return false
     }
     var start = head
@@ -118,7 +118,7 @@ function add_contour(points: List[outline.Point], first: Int, end: Int, by: Plac
     var control = head
     for i in first + 1..end {
         let spot = project(points[i], by)
-        if not in_reach(spot) or edges.length > max_edges() {
+        if not spot.in_reach() or edges.length > max_edges() {
             return false
         }
         if not points[i].on {
@@ -148,8 +148,8 @@ function add_contour(points: List[outline.Point], first: Int, end: Int, by: Plac
 
 public function trace(source: outline.Outline, size: Int, units: Int, shift: Int, edit edges: List[Edge]) returns Bool {
     let step = outline.units_per_step()
-    let by = Placement { scale: size * one(), divisor: units * step, origin: source.origin * step, shift: shift }
-    clear(edit edges)
+    let by = Placement { scale: size * one(), divisor: units * step, origin: source.origin, shift: shift }
+    edges.clear()
     var first = 0
     for end in source.ends {
         if end - first > 1 and not add_contour(source.points, first, end, by, edit edges) {

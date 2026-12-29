@@ -1,10 +1,14 @@
+import "advances.gear" as advances
+import "axes.gear" as axes
 import "binary.gear" as binary
 import "charmap.gear" as charmap
 import "kerning.gear" as kerning
-import "status.gear" as states
+import "problem.gear" as states
 
 public struct Face {
     data: Bytes
+    /// Where the table directory starts. It is not 0 for a font inside a collection.
+    directory: Int = 0
     units: Int = 0
     glyphs: Int = 0
     ascent: Int = 0
@@ -14,46 +18,218 @@ public struct Face {
     private metrics_start: Int = 0
     private metrics_end: Int = 0
     private long_offsets: Bool = false
+    /// Whether glyphs may lie in any order, so that only the start of each one counts.
+    private is_scattered: Bool = false
     private offsets_start: Int = 0
     private outlines_start: Int = 0
     outlines_end: Int = 0
     private charmap: charmap.Charmap
     private kerning: List[kerning.Pairs]
+    axes: List[axes.Axis]
+    /// Where the font stands on its axes. It is empty for the usual style.
+    places: List[Int]
+    changes: binary.Table
+    private widths: binary.Table
+
+    function read_headers(edit self) returns Bool {
+        let head = find_table(self.data, self.directory, "head")
+        let maxp = find_table(self.data, self.directory, "maxp")
+        let hhea = find_table(self.data, self.directory, "hhea")
+        if not head.holds(self.data, 54) or not maxp.holds(self.data, 6) or not hhea.holds(self.data, 36) {
+            return false
+        }
+        let offset_format = self.data.u16_at(head.start + 50)
+        self.units = self.data.u16_at(head.start + 18)
+        self.long_offsets = offset_format == 1
+        self.glyphs = self.data.u16_at(maxp.start + 4)
+        self.ascent = self.data.i16_at(hhea.start + 4)
+        self.descent = self.data.i16_at(hhea.start + 6)
+        self.line_gap = self.data.i16_at(hhea.start + 8)
+        self.metrics = self.data.u16_at(hhea.start + 34)
+        return self.units >= 16 and self.units <= 16384 and offset_format <= 1 and self.glyphs > 0 and self.metrics > 0
+    }
+
+    function read_glyph_tables(edit self) returns Bool {
+        let hmtx = find_table(self.data, self.directory, "hmtx")
+        let loca = find_table(self.data, self.directory, "loca")
+        let glyf = find_table(self.data, self.directory, "glyf")
+        var offset_size = 2
+        if self.long_offsets {
+            offset_size = 4
+        }
+        if not hmtx.holds(self.data, self.metrics * 4) or not glyf.holds(self.data, 0) {
+            return false
+        }
+        if not loca.holds(self.data, (self.glyphs + 1) * offset_size) {
+            return false
+        }
+        self.metrics_start = hmtx.start
+        self.metrics_end = hmtx.end
+        self.offsets_start = loca.start
+        self.outlines_start = glyf.start
+        self.outlines_end = glyf.end
+        return true
+    }
+
+    /// Reads only what outlines need, and works around tables that are too short.
+    function read_outlines(edit self) returns Bool {
+        let head = find_table(self.data, self.directory, "head")
+        let maxp = find_table(self.data, self.directory, "maxp")
+        let hhea = find_table(self.data, self.directory, "hhea")
+        let hmtx = find_table(self.data, self.directory, "hmtx")
+        let loca = find_table(self.data, self.directory, "loca")
+        let glyf = find_table(self.data, self.directory, "glyf")
+        let offsets_end = min(loca.end, self.data.length)
+        if not head.holds(self.data, 52) or glyf.end == 0 or glyf.start >= self.data.length or offsets_end - loca.start < 4 {
+            return false
+        }
+        let told = if maxp.holds(self.data, 6) { self.data.u16_at(maxp.start + 4) } else { 65535 }
+        if self.data.u16_at(head.start + 50) > 1 {
+            return false
+        }
+        self.units = self.data.u16_at(head.start + 18)
+        if self.units < 16 or self.units > 16384 {
+            self.units = 1000
+        }
+        let offset_bytes = offsets_end - loca.start
+        self.long_offsets = self.data.u16_at(head.start + 50) == 1 and offset_bytes != (told + 1) * 2 or offset_bytes == (told + 1) * 4
+        self.glyphs = min(told, offset_bytes / (if self.long_offsets { 4 } else { 2 }) - 1)
+        self.is_scattered = true
+        self.offsets_start = loca.start
+        self.outlines_start = glyf.start
+        self.outlines_end = min(glyf.end, self.data.length)
+        if hhea.holds(self.data, 36) and hmtx.start < self.data.length {
+            self.metrics_start = hmtx.start
+            self.metrics_end = min(hmtx.end, self.data.length)
+            self.metrics = min(self.data.u16_at(hhea.start + 34), max(self.metrics_end - self.metrics_start, 0) / 4)
+        }
+        return self.glyphs > 0
+    }
+
+    function has_metrics(self) returns Bool {
+        return self.metrics > 0
+    }
+
+    function read_charmap(edit self) fails states.FontProblem {
+        let cmap = find_table(self.data, self.directory, "cmap")
+        if not cmap.holds(self.data, 4) {
+            fail states.FontProblem.Malformed
+        }
+        return charmap.choose(self.data, cmap, edit self.charmap)
+    }
+
+    function read_kerning(edit self) {
+        let kern = find_table(self.data, self.directory, "kern")
+        self.kerning.clear()
+        if kern.holds(self.data, 4) {
+            kerning.read(self.data, kern, edit self.kerning)
+        }
+    }
+
+    function read_axes(edit self) fails states.FontProblem {
+        self.axes = try axes.read(self.data, find_table(self.data, self.directory, "fvar"))
+    }
+
+    /// Moves the font to another place of one axis.
+    function set_axis(edit self, tag: String, value: Float64) fails states.FontProblem {
+        let changes = find_table(self.data, self.directory, "gvar")
+        let widths = find_table(self.data, self.directory, "HVAR")
+        if changes.end == 0 or widths.end == 0 {
+            fail states.FontProblem.Unsupported
+        }
+        if not changes.holds(self.data, 20) or not widths.holds(self.data, 20) {
+            fail states.FontProblem.Malformed
+        }
+        var is_known = false
+        for edit axis in edit self.axes {
+            if axis.tag == tag {
+                axis.value = clamp(value, axis.least, axis.most)
+                is_known = true
+            }
+        }
+        if not is_known {
+            fail states.FontProblem.Unsupported
+        }
+        self.places = try axes.place_of(self.data, find_table(self.data, self.directory, "avar"), self.axes)
+        self.changes = changes
+        self.widths = widths
+    }
+
+    function glyph_of(self, code: Int) returns Int {
+        let glyph = charmap.lookup(self.data, self.charmap, code)
+        if glyph >= self.glyphs {
+            return 0
+        }
+        return glyph
+    }
+
+    function kerning_of(self, left: Int, right: Int) returns Int {
+        return kerning.lookup(self.data, self.kerning, left, right)
+    }
+
+    function advance_of(self, glyph: Int) returns Int {
+        let usual = self.data.u16_at(self.metrics_start + min(glyph, self.metrics - 1) * 4)
+        if self.places.length == 0 {
+            return usual
+        }
+        return max(0, usual + advances.change_of(self.data, self.widths, self.places, glyph))
+    }
+
+    function bearing_of(self, glyph: Int) returns Int {
+        var at = self.metrics_start + glyph * 4 + 2
+        if glyph >= self.metrics {
+            at = self.metrics_start + self.metrics * 4 + (glyph - self.metrics) * 2
+        }
+        if at + 2 > self.metrics_end {
+            return 0
+        }
+        return self.data.i16_at(at)
+    }
+
+    function outline_of(self, glyph: Int) returns binary.Table {
+        let step = if self.long_offsets { 4 } else { 2 }
+        let unit = if self.long_offsets { 1 } else { 2 }
+        let at = self.offsets_start + glyph * step
+        let first = if self.long_offsets { self.data.u32_at(at) } else { self.data.u16_at(at) }
+        let last = if self.long_offsets { self.data.u32_at(at + step) } else { self.data.u16_at(at + step) }
+        let start = self.outlines_start + first * unit
+        let end = self.outlines_start + last * unit
+        if self.is_scattered and (end < start or end > self.outlines_end) {
+            return binary.Table { start: start, end: self.outlines_end }
+        }
+        return binary.Table { start: start, end: end }
+    }
 }
 
 function directory_end(data: Bytes) returns Int {
-    return 12 + u16_at(data, 4) * 16
+    return 12 + data.u16_at(4) * 16
 }
 
-function find_table(data: Bytes, tag: String) returns binary.Table {
-    for i in 0..u16_at(data, 4) {
-        let entry = 12 + i * 16
+public function find_table(data: Bytes, directory: Int, tag: String) returns binary.Table {
+    for i in 0..data.u16_at(directory + 4) {
+        let entry = directory + 12 + i * 16
         if binary.has_tag(data, entry, tag) {
-            let start = u32_at(data, entry + 8)
-            return binary.Table { start: start, end: start + u32_at(data, entry + 12) }
+            let start = data.u32_at(entry + 8)
+            return binary.Table { start: start, end: start + data.u32_at(entry + 12) }
         }
     }
     return binary.Table { start: 0, end: 0 }
 }
 
-function holds(data: Bytes, table: binary.Table, size: Int) returns Bool {
-    return table.end <= data.length and table.end - table.start >= size
-}
-
-public function container(data: Bytes) returns states.FontStatus {
+public function container(data: Bytes) fails states.FontProblem {
     if data.length < 4 {
-        return states.FontStatus.NotAFont
+        fail states.FontProblem.NotAFont
     }
-    if u32_at(data, 0) == 65536 or binary.has_tag(data, 0, "true") {
-        return states.FontStatus.Ok
+    if data.u32_at(0) == 65536 or binary.has_tag(data, 0, "true") {
+        return
     }
     if binary.has_tag(data, 0, "OTTO") or binary.has_tag(data, 0, "ttcf") {
-        return states.FontStatus.Unsupported
+        fail states.FontProblem.Unsupported
     }
     if binary.has_tag(data, 0, "wOFF") or binary.has_tag(data, 0, "wOF2") {
-        return states.FontStatus.Unsupported
+        fail states.FontProblem.Unsupported
     }
-    return states.FontStatus.NotAFont
+    fail states.FontProblem.NotAFont
 }
 
 public function has_directory(data: Bytes) returns Bool {
@@ -63,101 +239,9 @@ public function has_directory(data: Bytes) returns Bool {
 public function has_required_tables(data: Bytes) returns Bool {
     let tags = ["head", "maxp", "hhea", "hmtx", "loca", "cmap", "glyf"]
     for tag in tags {
-        if find_table(data, tag).end == 0 {
+        if find_table(data, 0, tag).end == 0 {
             return false
         }
     }
     return true
-}
-
-public function read_headers(edit face: Face) returns Bool {
-    let head = find_table(face.data, "head")
-    let maxp = find_table(face.data, "maxp")
-    let hhea = find_table(face.data, "hhea")
-    if not holds(face.data, head, 54) or not holds(face.data, maxp, 6) or not holds(face.data, hhea, 36) {
-        return false
-    }
-    let offset_format = u16_at(face.data, head.start + 50)
-    face.units = u16_at(face.data, head.start + 18)
-    face.long_offsets = offset_format == 1
-    face.glyphs = u16_at(face.data, maxp.start + 4)
-    face.ascent = i16_at(face.data, hhea.start + 4)
-    face.descent = i16_at(face.data, hhea.start + 6)
-    face.line_gap = i16_at(face.data, hhea.start + 8)
-    face.metrics = u16_at(face.data, hhea.start + 34)
-    return face.units >= 16 and face.units <= 16384 and offset_format <= 1 and face.glyphs > 0 and face.metrics > 0
-}
-
-public function read_glyph_tables(edit face: Face) returns Bool {
-    let hmtx = find_table(face.data, "hmtx")
-    let loca = find_table(face.data, "loca")
-    let glyf = find_table(face.data, "glyf")
-    var offset_size = 2
-    if face.long_offsets {
-        offset_size = 4
-    }
-    if not holds(face.data, hmtx, face.metrics * 4) or not holds(face.data, glyf, 0) {
-        return false
-    }
-    if not holds(face.data, loca, (face.glyphs + 1) * offset_size) {
-        return false
-    }
-    face.metrics_start = hmtx.start
-    face.metrics_end = hmtx.end
-    face.offsets_start = loca.start
-    face.outlines_start = glyf.start
-    face.outlines_end = glyf.end
-    return true
-}
-
-public function read_charmap(edit face: Face) returns states.FontStatus {
-    let cmap = find_table(face.data, "cmap")
-    if not holds(face.data, cmap, 4) {
-        return states.FontStatus.Malformed
-    }
-    return charmap.choose(face.data, cmap, edit face.charmap)
-}
-
-public function read_kerning(edit face: Face) {
-    let kern = find_table(face.data, "kern")
-    clear(edit face.kerning)
-    if holds(face.data, kern, 4) {
-        kerning.read(face.data, kern, edit face.kerning)
-    }
-}
-
-public function glyph_of(face: Face, code: Int) returns Int {
-    let glyph = charmap.lookup(face.data, face.charmap, code)
-    if glyph >= face.glyphs {
-        return 0
-    }
-    return glyph
-}
-
-public function kerning_of(face: Face, left: Int, right: Int) returns Int {
-    return kerning.lookup(face.data, face.kerning, left, right)
-}
-
-public function advance_of(face: Face, glyph: Int) returns Int {
-    return u16_at(face.data, face.metrics_start + min(glyph, face.metrics - 1) * 4)
-}
-
-public function bearing_of(face: Face, glyph: Int) returns Int {
-    var at = face.metrics_start + glyph * 4 + 2
-    if glyph >= face.metrics {
-        at = face.metrics_start + face.metrics * 4 + (glyph - face.metrics) * 2
-    }
-    if at + 2 > face.metrics_end {
-        return 0
-    }
-    return i16_at(face.data, at)
-}
-
-public function outline_of(face: Face, glyph: Int) returns binary.Table {
-    if face.long_offsets {
-        let at = face.offsets_start + glyph * 4
-        return binary.Table { start: face.outlines_start + u32_at(face.data, at), end: face.outlines_start + u32_at(face.data, at + 4) }
-    }
-    let at = face.offsets_start + glyph * 2
-    return binary.Table { start: face.outlines_start + u16_at(face.data, at) * 2, end: face.outlines_start + u16_at(face.data, at + 2) * 2 }
 }

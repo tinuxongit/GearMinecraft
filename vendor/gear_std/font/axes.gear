@@ -1,0 +1,114 @@
+import "binary.gear" as binary
+import "problem.gear" as states
+
+let most_axes = 64
+let unit = 16384
+
+/// A setting of a variable font, such as `wght` for the weight.
+public struct Axis {
+    tag: Text
+    least: Float64
+    usual: Float64
+    most: Float64
+    value: Float64
+}
+
+function fixed_at(data: Bytes, at: Int) returns Float64 {
+    return Float64(data.i32_at(at)) / 65536.0
+}
+
+/// The axes of a font. A font without any has one style only.
+public function read(data: Bytes, table: binary.Table) returns List[Axis] fails states.FontProblem {
+    var axes = List[Axis]()
+    if table.end == 0 {
+        return axes
+    }
+    if not table.holds(data, 16) {
+        fail states.FontProblem.Malformed
+    }
+    let start = table.start + data.u16_at(table.start + 4)
+    let count = data.u16_at(table.start + 8)
+    let step = data.u16_at(table.start + 10)
+    if count > most_axes or step < 20 or start + count * step > table.end {
+        fail states.FontProblem.Malformed
+    }
+    for i in 0..count {
+        let at = start + i * step
+        let axis = Axis { tag: Text(data[at..at + 4]), least: fixed_at(data, at + 4), usual: fixed_at(data, at + 8), most: fixed_at(data, at + 12), value: fixed_at(data, at + 8) }
+        if axis.least > axis.usual or axis.usual > axis.most {
+            fail states.FontProblem.Malformed
+        }
+        axes.push(move axis)
+    }
+    return axes
+}
+
+function normal(axis: Axis) returns Int {
+    let value = clamp(axis.value, axis.least, axis.most)
+    if value < axis.usual {
+        return -Int(round((axis.usual - value) / (axis.usual - axis.least) * Float64(unit)))
+    }
+    if value > axis.usual {
+        return Int(round((value - axis.usual) / (axis.most - axis.usual) * Float64(unit)))
+    }
+    return 0
+}
+
+/// Bends a place with pairs of numbers that say where some places go.
+function bent(data: Bytes, start: Int, pairs: Int, place: Int) returns Int {
+    for i in 1..pairs {
+        let at = start + i * 4
+        let from = data.i16_at(at - 4)
+        let to = data.i16_at(at)
+        if place <= to and to > from {
+            let low = data.i16_at(at - 2)
+            let high = data.i16_at(at + 2)
+            return low + binary.round_div((max(place, from) - from) * (high - low), to - from)
+        }
+    }
+    return place
+}
+
+/// Where the values stand between the ends of their axes, in 1/16384. The list is empty for the usual style.
+public function place_of(data: Bytes, table: binary.Table, axes: List[Axis]) returns List[Int] fails states.FontProblem {
+    var places = List[Int]()
+    var is_usual = true
+    for axis in axes {
+        places.push(normal(axis))
+        is_usual = is_usual and axis.value == axis.usual
+    }
+    if is_usual {
+        places.clear()
+        return places
+    }
+    if table.end == 0 {
+        return places
+    }
+    if not table.holds(data, 8) or data.u16_at(table.start + 6) != axes.length {
+        fail states.FontProblem.Malformed
+    }
+    var at = table.start + 8
+    for i in 0..axes.length {
+        if at + 2 > table.end or at + 2 + data.u16_at(at) * 4 > table.end {
+            fail states.FontProblem.Malformed
+        }
+        let pairs = data.u16_at(at)
+        places[i] = clamp(bent(data, at + 2, pairs, places[i]), -unit, unit)
+        at += 2 + pairs * 4
+    }
+    return places
+}
+
+/// The part of a change that applies at a place on one axis: `whole` where the change is strongest, and 0 outside its range.
+public function share_of(place: Int, start: Int, peak: Int, end: Int, whole: Int) returns Int {
+    if peak == 0 or start > peak or peak > end or start < 0 and end > 0 or place == peak {
+        return whole
+    }
+    if place <= start or place >= end {
+        return 0
+    }
+    if place < peak {
+        return binary.round_div(whole * (place - start), peak - start)
+    }
+    return binary.round_div(whole * (end - place), end - peak)
+}

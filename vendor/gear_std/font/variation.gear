@@ -1,0 +1,248 @@
+import "axes.gear" as axes
+import "binary.gear" as binary
+import "point.gear" as points
+import "problem.gear" as states
+
+let whole = 65536
+let most_steps = 4194304
+
+/// How far the points of one glyph move. The sums are in 1/65536 of a font unit.
+public struct Shifts {
+    x: List[Int]
+    y: List[Int]
+    /// The points that every part shares, or none for all of them.
+    private common: List[Int]
+    private numbers: List[Int]
+    private part_x: List[Int]
+    private part_y: List[Int]
+    private is_moved: List[Bool]
+    private steps: Int = 0
+
+    /// Starts the count of the work for another glyph.
+    function start(edit self) {
+        self.steps = 0
+    }
+}
+
+struct Reader {
+    at: Int
+    end: Int
+    is_whole: Bool = true
+}
+
+function byte(data: Bytes, edit from: Reader) returns Int {
+    if from.at >= from.end {
+        from.is_whole = false
+        return 0
+    }
+    from.at += 1
+    return data[from.at - 1]
+}
+
+function short(data: Bytes, edit from: Reader) returns Int {
+    let high = byte(data, edit from)
+    return (high << 8) | byte(data, edit from)
+}
+
+/// The numbers of the points that move. An empty list means all of them.
+function read_numbers(data: Bytes, edit from: Reader, edit out: List[Int]) {
+    out.clear()
+    var count = byte(data, edit from)
+    if count >= 128 {
+        count = ((count & 127) << 8) | byte(data, edit from)
+    }
+    var number = 0
+    while out.length < count and from.is_whole {
+        let control = byte(data, edit from)
+        for _ in 0..min((control & 127) + 1, count - out.length) {
+            number += if control >= 128 { short(data, edit from) } else { byte(data, edit from) }
+            out.push(number)
+        }
+    }
+}
+
+function read_changes(data: Bytes, edit from: Reader, count: Int, edit out: List[Int]) {
+    out.clear()
+    while out.length < count and from.is_whole {
+        let control = byte(data, edit from)
+        for _ in 0..min((control & 63) + 1, count - out.length) {
+            if control >= 128 {
+                out.push(0)
+            } else if control >= 64 {
+                out.push((short(data, edit from) ^ 0x8000) - 0x8000)
+            } else {
+                out.push((byte(data, edit from) ^ 128) - 128)
+            }
+        }
+    }
+}
+
+/// How a point moves that lies between two moved ones, or beside them.
+function between(place: Int, low: Int, low_by: Int, high: Int, high_by: Int) returns Int {
+    if low == high {
+        return if low_by == high_by { low_by } else { 0 }
+    }
+    if low > high {
+        return between(place, high, high_by, low, low_by)
+    }
+    if place <= low {
+        return low_by
+    }
+    if place >= high {
+        return high_by
+    }
+    return low_by + binary.round_div((place - low) * (high_by - low_by), high - low)
+}
+
+/// Moves the points of a part of the outline that have no change of their own along with their neighbours.
+function fill_part(outline: List[points.Point], base: Int, first: Int, end: Int, edit shifts: Shifts) {
+    var start = first
+    while start < end and not shifts.is_moved[start] {
+        start += 1
+    }
+    if start == end {
+        return
+    }
+    let size = end - first
+    var last = start
+    for step in 1..size + 1 {
+        let next = first + (start - first + step) % size
+        if not shifts.is_moved[next] and step < size {
+            continue
+        }
+        var at = first + (last - first + 1) % size
+        while at != next {
+            let a = outline[base + last]
+            let b = outline[base + next]
+            let p = outline[base + at]
+            shifts.part_x[at] = between(p.x, a.x, shifts.part_x[last], b.x, shifts.part_x[next])
+            shifts.part_y[at] = between(p.y, a.y, shifts.part_y[last], b.y, shifts.part_y[next])
+            at = first + (at - first + 1) % size
+        }
+        last = next
+    }
+}
+
+struct Part {
+    weight: Int
+    is_own: Bool
+    size: Int
+}
+
+/// Reads the head of one part: where it applies, and how strongly at this place.
+function read_part(data: Bytes, table: binary.Table, places: List[Int], edit from: Reader) returns Part {
+    let size = short(data, edit from)
+    let index = short(data, edit from)
+    let count = places.length
+    let has_peak = (index & 0x8000) != 0
+    let has_range = (index & 0x4000) != 0
+    var peaks = from.at
+    if has_peak {
+        from.at += count * 2
+    } else {
+        peaks = table.start + data.u32_at(table.start + 8) + (index & 0xfff) * count * 2
+        from.is_whole = from.is_whole and (index & 0xfff) < data.u16_at(table.start + 6) and peaks + count * 2 <= table.end
+    }
+    let ranges = from.at
+    if has_range {
+        from.at += count * 4
+    }
+    from.is_whole = from.is_whole and from.at <= from.end
+    if not from.is_whole {
+        return Part { weight: 0, is_own: false, size: size }
+    }
+    var weight = whole
+    for i, place in places {
+        let peak = data.i16_at(peaks + i * 2)
+        let start = if has_range { data.i16_at(ranges + i * 2) } else { min(peak, 0) }
+        let end = if has_range { data.i16_at(ranges + (count + i) * 2) } else { max(peak, 0) }
+        weight = axes.share_of(place, start, peak, end, weight)
+    }
+    return Part { weight: weight, is_own: (index & 0x2000) != 0, size: size }
+}
+
+/// Adds one part to the sums. `ends` tells where the parts of the outline end, counted from `base`.
+function add_part(data: Bytes, edit from: Reader, part: Part, outline: List[points.Point], base: Int, ends: List[Int], count: Int, edit shifts: Shifts) {
+    if part.is_own {
+        read_numbers(data, edit from, edit shifts.numbers)
+    } else {
+        shifts.numbers.copy_from(shifts.common)
+    }
+    let is_all = shifts.numbers.length == 0
+    let changes = if is_all { count } else { shifts.numbers.length }
+    var x = List[Int]()
+    var y = List[Int]()
+    read_changes(data, edit from, changes, edit x)
+    read_changes(data, edit from, changes, edit y)
+    if not from.is_whole {
+        return
+    }
+    shifts.part_x.fill(count, 0)
+    shifts.part_y.fill(count, 0)
+    shifts.is_moved.fill(count, is_all)
+    for i in 0..changes {
+        let at = if is_all { i } else { shifts.numbers[i] }
+        if at < count {
+            shifts.part_x[at] += x[i] * part.weight
+            shifts.part_y[at] += y[i] * part.weight
+            shifts.is_moved[at] = true
+        }
+    }
+    if not is_all {
+        var first = 0
+        for end in ends {
+            fill_part(outline, base, first, end - base, edit shifts)
+            first = end - base
+        }
+    }
+    for i in 0..count {
+        shifts.x[i] += shifts.part_x[i]
+        shifts.y[i] += shifts.part_y[i]
+    }
+}
+
+/// Finds how far each of `count` points of a glyph moves at a place of the axes. The last four stand for the edges of the glyph.
+public function read(data: Bytes, table: binary.Table, places: List[Int], glyph: Int, outline: List[points.Point], base: Int, ends: List[Int], count: Int, edit shifts: Shifts) fails states.FontProblem {
+    shifts.x.fill(count, 0)
+    shifts.y.fill(count, 0)
+    let is_long = (data.u16_at(table.start + 14) & 1) != 0
+    let slot = table.start + 20 + glyph * (if is_long { 4 } else { 2 })
+    if glyph >= data.u16_at(table.start + 12) {
+        return
+    }
+    if slot + 8 > table.end or data.u16_at(table.start + 4) != places.length {
+        fail states.FontProblem.Malformed
+    }
+    let from = if is_long { data.u32_at(slot) } else { data.u16_at(slot) * 2 }
+    let to = if is_long { data.u32_at(slot + 4) } else { data.u16_at(slot + 2) * 2 }
+    let start = table.start + data.u32_at(table.start + 16) + from
+    let end = start + to - from
+    if from == to {
+        return
+    }
+    if to < from + 4 or end > table.end {
+        fail states.FontProblem.Malformed
+    }
+    let parts = data.u16_at(start)
+    var heads = Reader { at: start + 4, end: end }
+    var body = Reader { at: start + data.u16_at(start + 2), end: end }
+    shifts.common.clear()
+    if (parts & 0x8000) != 0 {
+        read_numbers(data, edit body, edit shifts.common)
+    }
+    for _ in 0..parts & 0xfff {
+        shifts.steps += count
+        if shifts.steps > most_steps {
+            fail states.FontProblem.TooLarge
+        }
+        let part = read_part(data, table, places, edit heads)
+        let next = body.at + part.size
+        if part.weight != 0 {
+            add_part(data, edit body, part, outline, base, ends, count, edit shifts)
+        }
+        if not heads.is_whole or not body.is_whole or next > end {
+            fail states.FontProblem.Malformed
+        }
+        body.at = next
+    }
+}

@@ -39,11 +39,11 @@ public function reset(edit volume: Volume, left: Int, front: Int, size: Int, hei
     volume.stride = height + 2
     volume.row = volume.stride * size
     volume.core = core
-    fill(edit volume.cells, volume.row * size, palette.air)
-    fill(edit volume.core_from, size * size, 0)
-    fill(edit volume.core_to, size * size, 0)
-    fill(edit volume.lows, size * size, height)
-    fill(edit volume.tops, size * size, -1)
+    volume.cells.fill(volume.row * size, palette.air)
+    volume.core_from.fill(size * size, 0)
+    volume.core_to.fill(size * size, 0)
+    volume.lows.fill(size * size, height)
+    volume.tops.fill(size * size, -1)
 }
 
 public function has_column(volume: Volume, x: Int, z: Int) returns Bool {
@@ -143,8 +143,8 @@ public function open_core(edit volume: Volume, column: Int, from: Int, to: Int) 
 
 public function show_core(edit volume: Volume, area: Area) {
     let size = volume.size
-    fill(edit volume.open_to, size * size, 0)
-    fill(edit volume.open_from, size * size, volume.height)
+    volume.open_to.fill(size * size, 0)
+    volume.open_from.fill(size * size, volume.height)
     for z in area.front..area.back {
         for x in area.left..area.right {
             let column = column_at(volume, x, z)

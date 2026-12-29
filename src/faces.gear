@@ -55,10 +55,10 @@ public function push_quad(edit indices: List[Int], base: Int, flipped: Bool) {
     if flipped {
         turn = 1
     }
-    push(edit indices, base + turn)
-    push(edit indices, base + 1 + turn)
-    push(edit indices, base + 2 + turn)
-    push(edit indices, base + turn)
-    push(edit indices, base + 2 + turn)
-    push(edit indices, base + (3 + turn) % 4)
+    indices.push(base + turn)
+    indices.push(base + 1 + turn)
+    indices.push(base + 2 + turn)
+    indices.push(base + turn)
+    indices.push(base + 2 + turn)
+    indices.push(base + (3 + turn) % 4)
 }

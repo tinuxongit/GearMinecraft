@@ -109,47 +109,47 @@ function is_in_cloth(p: Vec, size: [8]Float) returns Bool {
 }
 
 function is_in_glyph(p: Vec, size: [8]Float) returns Bool {
-    let column = to_int(floor(p.x / size[0] + size[3] * 0.5))
-    let row = to_int(floor(size[4] * 0.5 - p.y / size[0]))
-    if column < 0 or row < 0 or column >= to_int(size[3]) or row >= to_int(size[4]) or abs(p.z) > size[1] {
+    let column = Int(floor(p.x / size[0] + size[3] * 0.5))
+    let row = Int(floor(size[4] * 0.5 - p.y / size[0]))
+    if column < 0 or row < 0 or column >= Int(size[3]) or row >= Int(size[4]) or abs(p.z) > size[1] {
         return false
     }
-    let index = row * to_int(size[3]) + column
-    var bits = to_int(size[5])
+    let index = row * Int(size[3]) + column
+    var bits = Int(size[5])
     if index >= 40 {
-        bits = to_int(size[7])
+        bits = Int(size[7])
     } else {
         if index >= 20 {
-            bits = to_int(size[6])
+            bits = Int(size[6])
         }
     }
-    return bit_and(shift_right(bits, index % 20), 1) == 1
+    return ((bits >>> (index % 20)) & 1) == 1
 }
 
 public function contains(shape: Shape, p: Vec) returns Bool {
     match shape.kind {
-        case Kind.Ball {
+        case Ball {
             return square(p.x / shape.size[0]) + square(p.y / shape.size[1]) + square(p.z / shape.size[2]) <= 1.0
         }
-        case Kind.Box {
+        case Box {
             return is_in_box(p, shape.size)
         }
-        case Kind.Tube {
+        case Tube {
             return is_in_tube(p, shape.size)
         }
-        case Kind.Cone {
+        case Cone {
             return is_in_cone(p, shape.size)
         }
-        case Kind.Pole {
+        case Pole {
             return is_in_pole(p, shape.size)
         }
-        case Kind.Ring {
+        case Ring {
             return is_in_ring(p, shape.size)
         }
-        case Kind.Cloth {
+        case Cloth {
             return is_in_cloth(p, shape.size)
         }
-        case Kind.Glyph {
+        case Glyph {
             return is_in_glyph(p, shape.size)
         }
     }

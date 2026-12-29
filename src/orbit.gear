@@ -36,7 +36,7 @@ function up(orbit: Orbit) returns Axis {
 
 function eye(orbit: Orbit) returns Axis {
     let f = ahead(orbit)
-    let middle = to_float(island.side) / 2.0
+    let middle = Float(island.side) / 2.0
     return Axis { x: middle - f.x * distance, y: middle_y - f.y * distance, z: middle - f.z * distance }
 }
 
@@ -63,9 +63,9 @@ public function sees_everything(orbit: Orbit, highest: Int) returns Bool {
     let f = ahead(orbit)
     let e = eye(orbit)
     for corner in 0..8 {
-        let x = to_float(corner % 2 * island.side) - e.x
-        let y = to_float(corner / 2 % 2 * highest) - e.y
-        let z = to_float(corner / 4 * island.side) - e.z
+        let x = Float(corner % 2 * island.side) - e.x
+        let y = Float(corner / 2 % 2 * highest) - e.y
+        let z = Float(corner / 4 * island.side) - e.z
         let offset = Axis { x: x, y: y, z: z }
         let depth = dot(offset, f)
         if depth < near or depth > far or abs(dot(offset, r)) * zoom / orbit.aspect > depth or abs(dot(offset, u)) * zoom > depth {

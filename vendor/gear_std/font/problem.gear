@@ -1,5 +1,4 @@
-public enum FontStatus {
-    Ok,
+public enum FontProblem {
     NotOpen,
     NotAFont,
     Unsupported,

@@ -35,9 +35,9 @@ function fill_column(edit land: volume.Volume, hill: Hill, x: Int, z: Int, far: 
     let part = far / edge
     let rough = clamp((far - hill.flat) / 14.0, 0.0, 1.0)
     let slope = max(part - 0.9, 0.0) * 10.0
-    let top = to_int(hill.top.y + rough * lump * 6.0 - slope * slope * 9.0)
+    let top = Int(hill.top.y + rough * lump * 6.0 - slope * slope * 9.0)
     let thick = max(hill.depth * sqrt(1.0 - part * part) * (0.7 + 0.3 * wave) + lump * 12.0 - 6.0, thinnest)
-    var bottom = to_int(hill.top.y - thick)
+    var bottom = Int(hill.top.y - thick)
     let core_from = clamp(bottom + crust_depth, 0, land.height)
     let core_to = clamp(top - snow_depth, core_from, land.height)
     if palette.hash(x, 3, z) % 23 == 0 {
@@ -56,8 +56,8 @@ function fill_column(edit land: volume.Volume, hill: Hill, x: Int, z: Int, far: 
 public function generate(edit land: volume.Volume, hill: Hill) {
     for z in max(land.front, 0)..min(land.front + land.size, hill.side) {
         for x in max(land.left, 0)..min(land.left + land.size, hill.side) {
-            let across = to_float(x) + 0.5 - hill.top.x
-            let along = to_float(z) + 0.5 - hill.top.z
+            let across = Float(x) + 0.5 - hill.top.x
+            let along = Float(z) + 0.5 - hill.top.z
             fill_column(edit land, hill, x, z, sqrt(across * across + along * along))
         }
     }

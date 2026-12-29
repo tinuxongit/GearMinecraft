@@ -30,11 +30,14 @@ One thread in Node, on a busy desktop computer:
 
 The output of these four worlds was the same byte for byte before and after. The 10M row is the island that the snow castle replaced. The castle takes about 1.1 s on one thread.
 
-These times are from modules that Zig compiled. Gear now writes the module itself. The output is the same byte for byte, but loading takes longer. Best of three in headless Chromium with all workers:
+These times are from modules that Zig compiled. Gear now writes the module itself, with the same output byte for byte. One thread in Node on 2026-12-29, best of 7:
 
-| World | Zig | Gear |
-| --- | --- | --- |
-| 1M | 16 ms | 15 ms |
-| 10M | 155 ms | 212 ms |
-| 50M | 157 ms | 193 ms |
-| 100M | 424 ms | 876 ms |
+| World | Gear of 2026-12-28 | Gear of 2026-12-29 | The same with Zig (`--fast`) |
+| --- | --- | --- | --- |
+| 1M | 24 ms | 24 ms | 21 ms |
+| 10M | 387 ms | 381 ms | 299 ms |
+| 50M | 365 ms | 365 ms | 336 ms |
+| 100M | 2732 ms | 2070 ms | 1198 ms |
+
+- `ground_at` in `moon.gear` takes 38% of the 100M world, because it tests every near crater for each block of the crust.
+- `Int16` for the lists of `volume.gear` changed nothing. The blocks are `Bytes` already.

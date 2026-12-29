@@ -34,7 +34,7 @@ function level_at(island: Island, x: Int, z: Int) returns Int {
 }
 
 function scaled(plan: Plan, value: Int) returns Int {
-    return to_int(to_float(value) * plan.relief)
+    return Int(Float(value) * plan.relief)
 }
 
 function top_block(island: Island, level: Int) returns Int {
@@ -114,15 +114,15 @@ function measure_levels(edit island: Island) {
     var rolling = List[Float]()
     var ridges = List[Float]()
     var peaks = List[Float]()
-    fill(edit rolling, count, 0.0)
-    fill(edit ridges, count, 0.0)
-    fill(edit peaks, count, 0.0)
+    rolling.fill(count, 0.0)
+    ridges.fill(count, 0.0)
+    peaks.fill(count, 0.0)
     noise.add_smooth(edit rolling, patch, scaled(plan, 48), 1, 0.62)
     noise.add_smooth(edit rolling, patch, scaled(plan, 21), 2, 0.27)
     noise.add_smooth(edit rolling, patch, scaled(plan, 9), 3, 0.11)
     noise.add_smooth(edit ridges, patch, scaled(plan, 70), 44, 1.0)
     noise.add_smooth(edit peaks, patch, scaled(plan, 90), 45, 1.0)
-    fill(edit island.levels, wide * wide, outside)
+    island.levels.fill(wide * wide, outside)
     var at = 0
     for z in patch.front..patch.back {
         let start = (z - island.front + margin) * wide - island.left + margin
@@ -130,7 +130,7 @@ function measure_levels(edit island: Island) {
             let ridge = 1.0 - abs(ridges[at] * 2.0 - 1.0)
             let peak = max(peaks[at] - 0.42, 0.0) * 1.7
             let altitude = 1.5 + rolling[at] * 17.0 + ridge * ridge * peak * 40.0
-            island.levels[start + x] = clamp(plan.depth + to_int(altitude * plan.relief), 3, plan.height - 16)
+            island.levels[start + x] = clamp(plan.depth + Int(altitude * plan.relief), 3, plan.height - 16)
             at += 1
         }
     }

@@ -16,8 +16,8 @@ public struct ChunkMesh {
 }
 
 function push_short(edit out: Bytes, value: Int) {
-    push(edit out, bit_and(value, 255))
-    push(edit out, bit_and(shift_right(value, 8), 255))
+    out.push(value & 255)
+    out.push((value >>> 8) & 255)
 }
 
 function push_face(edit mesh: ChunkMesh, land: volume.Volume, at: faces.Cell, shape: faces.Face, tint: [3]Int, shade: Int) {
@@ -33,9 +33,9 @@ function push_face(edit mesh: ChunkMesh, land: volume.Volume, at: faces.Cell, sh
         push_short(edit mesh.vertices, faces.right(i) * 256)
         push_short(edit mesh.vertices, 256 - faces.top(i) * 256)
         for part in tint {
-            push(edit mesh.vertices, part * lights[i] * shade / 65025)
+            mesh.vertices.push(part * lights[i] * shade / 65025)
         }
-        push(edit mesh.vertices, 255)
+        mesh.vertices.push(255)
     }
     faces.push_quad(edit mesh.indices, mesh.faces * 4, lights[0] + lights[2] < lights[1] + lights[3])
     mesh.faces += 1
